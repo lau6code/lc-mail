@@ -5,21 +5,22 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/mail"
-	"github.com/lau6code/lc-base/apps/api/internal/secret"
-	"github.com/lau6code/lc-base/apps/api/internal/service/configfile"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	serviceuser "github.com/lau6code/lc-base/apps/api/internal/service/user"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/cert"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/secret"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/configfile"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	serviceuser "github.com/lau6code/lc-mail/apps/api/internal/service/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // storageSettingKeys 是写存储配置进库的清单，漏一项会让运行期还拿着旧值。
@@ -231,7 +232,7 @@ func (s *SetupService) mergeConfig(in SetupInput) (*config.Config, []IgnoredEnvP
 	cfg := *base
 	ignored := []IgnoredEnvPinnedItem{}
 
-	changes, err := collectConfigChanges(in)
+	changes, err := s.collectConfigChanges(in)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -247,7 +248,7 @@ func (s *SetupService) mergeConfig(in SetupInput) (*config.Config, []IgnoredEnvP
 	return &cfg, ignored, nil
 }
 
-func collectConfigChanges(in SetupInput) ([]configChange, error) {
+func (s *SetupService) collectConfigChanges(in SetupInput) ([]configChange, error) {
 	changes := []configChange{{
 		key:   "core.public_url",
 		path:  []string{"core", "public_url"},
@@ -280,7 +281,175 @@ func collectConfigChanges(in SetupInput) ([]configChange, error) {
 		return nil, err
 	}
 	changes = append(changes, mailChanges...)
+
+	mailServerChanges, err := s.collectMailServerChanges(in.MailServer)
+	if err != nil {
+		return nil, err
+	}
+	changes = append(changes, mailServerChanges...)
 	return changes, nil
+}
+
+// collectMailServerChanges 把邮件服务域的配置翻译成设置项变更；端口等整数项直接给值，
+// 密文项（relay_password / dkim_private_key）没给就不写，保留当前生效值。
+func (s *SetupService) collectMailServerChanges(in *servicesegment.MailServerInput) ([]configChange, error) {
+	if in == nil {
+		return nil, fmt.Errorf("%w: 邮件服务配置必须提交：本项目就是邮件服务，没有它实例起不来",
+			faults.ErrInvalidUserInput)
+	}
+	domains, err := normalizeMailServerDomains(in.Domains)
+	if err != nil {
+		return nil, err
+	}
+	if len(domains) == 0 {
+		return nil, fmt.Errorf("%w: 邮件服务至少要填一个收信域名", faults.ErrInvalidUserInput)
+	}
+	certificateMode := strings.TrimSpace(in.CertificateMode)
+	switch certificateMode {
+	case "", config.CertificateModeHTTP:
+	default:
+		return nil, fmt.Errorf("%w: 证书取得方式非法: %q（支持 http 或留空）",
+			faults.ErrInvalidUserInput, certificateMode)
+	}
+	tlsCert := strings.TrimSpace(in.TLSCert)
+	tlsKey := strings.TrimSpace(in.TLSKey)
+	if certificateMode != "" {
+		// 选了自动签发却没有证书：实例起来时读证书会失败，整个实例起不来。
+		// 这里当场报错，让人回去把证书签出来或改成自行提供。
+		info, err := cert.ReadInfo(s.dataDir)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil {
+			return nil, fmt.Errorf("%w: 已选择自动签发证书，但还没有签发成功的证书；"+
+				"请先完成证书签发，或改成自行提供证书路径", faults.ErrInvalidUserInput)
+		}
+		// 自动签发的证书固定落在数据目录下：路径由服务端定，用户填的路径只会指向别的文件。
+		tlsCert = cert.CertificatePath(s.dataDir)
+		tlsKey = cert.PrivateKeyPath(s.dataDir)
+	}
+	changes := []configChange{
+		{key: "mail_server.domains", path: []string{"mail_server", "domains"}, value: domains,
+			def: defPtr("mail_server.domains")},
+		{key: "mail_server.smtp_port", path: []string{"mail_server", "smtp_port"}, value: int64(in.SMTPPort),
+			def: defPtr("mail_server.smtp_port")},
+		{key: "mail_server.max_message_bytes", path: []string{"mail_server", "max_message_bytes"},
+			value: int64(in.MaxMessageBytes), def: defPtr("mail_server.max_message_bytes")},
+		{key: "mail_server.max_recipients", path: []string{"mail_server", "max_recipients"},
+			value: int64(in.MaxRecipients), def: defPtr("mail_server.max_recipients")},
+		{key: "mail_server.spam_filter_level", path: []string{"mail_server", "spam_filter_level"},
+			value: int64(in.SpamFilterLevel), def: defPtr("mail_server.spam_filter_level")},
+		{key: "mail_server.submission_port", path: []string{"mail_server", "submission_port"},
+			value: int64(in.SubmissionPort), def: defPtr("mail_server.submission_port")},
+		{key: "mail_server.smtps_port", path: []string{"mail_server", "smtps_port"},
+			value: int64(in.SMTPSPort), def: defPtr("mail_server.smtps_port")},
+		{key: "mail_server.imap_port", path: []string{"mail_server", "imap_port"}, value: int64(in.IMAPPort),
+			def: defPtr("mail_server.imap_port")},
+		{key: "mail_server.pop3_port", path: []string{"mail_server", "pop3_port"}, value: int64(in.POP3Port),
+			def: defPtr("mail_server.pop3_port")},
+		{key: "mail_server.pop3s_port", path: []string{"mail_server", "pop3s_port"}, value: int64(in.POP3SPort),
+			def: defPtr("mail_server.pop3s_port")},
+		{key: "mail_server.outbound_mode", path: []string{"mail_server", "outbound_mode"},
+			value: strings.TrimSpace(in.OutboundMode), def: defPtr("mail_server.outbound_mode")},
+		{key: "mail_server.relay_host", path: []string{"mail_server", "relay_host"},
+			value: strings.TrimSpace(in.RelayHost), def: defPtr("mail_server.relay_host")},
+		{key: "mail_server.relay_port", path: []string{"mail_server", "relay_port"}, value: int64(in.RelayPort),
+			def: defPtr("mail_server.relay_port")},
+		{key: "mail_server.relay_username", path: []string{"mail_server", "relay_username"},
+			value: strings.TrimSpace(in.RelayUsername), def: defPtr("mail_server.relay_username")},
+		{key: "mail_server.relay_security", path: []string{"mail_server", "relay_security"},
+			value: strings.TrimSpace(in.RelaySecurity), def: defPtr("mail_server.relay_security")},
+		{key: "mail_server.plaintext_fallback", path: []string{"mail_server", "plaintext_fallback"},
+			value: in.PlaintextFallback, def: defPtr("mail_server.plaintext_fallback")},
+		{key: "mail_server.dkim_selector", path: []string{"mail_server", "dkim_selector"},
+			value: strings.TrimSpace(in.DKIMSelector), def: defPtr("mail_server.dkim_selector")},
+		{key: "mail_server.certificate_mode", path: []string{"mail_server", "certificate_mode"},
+			value: certificateMode, def: defPtr("mail_server.certificate_mode")},
+		{key: "mail_server.tls_cert", path: []string{"mail_server", "tls_cert"},
+			value: tlsCert, def: defPtr("mail_server.tls_cert")},
+		{key: "mail_server.tls_key", path: []string{"mail_server", "tls_key"},
+			value: tlsKey, def: defPtr("mail_server.tls_key")},
+	}
+	// IMAP、SMTPS 与 POP3S 是隐式 TLS：没有证书实例起不来，在这里挡住并说清怎么办。
+	for _, implicitTLS := range []struct {
+		port    int
+		service string
+	}{
+		{in.IMAPPort, "IMAP"},
+		{in.SMTPSPort, "SMTPS"},
+		{in.POP3SPort, "POP3S"},
+	} {
+		if implicitTLS.port != 0 && (tlsCert == "" || tlsKey == "") {
+			return nil, fmt.Errorf(
+				"%w: %s 端口非 0 时必须配置证书（tls_cert 与 tls_key）；"+
+					"请在上方填证书路径或先签发证书，或把 %s 端口设为 0 不监听",
+				faults.ErrSetupMailServerCertificateMissing, implicitTLS.service, implicitTLS.service)
+		}
+	}
+	if in.RelayPassword != nil {
+		changes = append(changes, configChange{
+			key: "mail_server.relay_password", path: []string{"mail_server", "relay_password"},
+			value: *in.RelayPassword, def: defPtr("mail_server.relay_password"),
+		})
+	}
+	if in.DKIMPrivateKey != nil {
+		changes = append(changes, configChange{
+			key: "mail_server.dkim_private_key", path: []string{"mail_server", "dkim_private_key"},
+			value: *in.DKIMPrivateKey, def: defPtr("mail_server.dkim_private_key"),
+		})
+	}
+	return changes, nil
+}
+
+// 收信域名归一化：去空白、去重、统一小写；空串直接丢弃。
+func normalizeMailServerDomains(raw []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, item := range raw {
+		d := strings.ToLower(strings.TrimSpace(item))
+		if d == "" {
+			continue
+		}
+		if err := validateMailDomain(d); err != nil {
+			return nil, fmt.Errorf("%w: 收信域名不合法: %q（%v）", faults.ErrInvalidUserInput, strings.TrimSpace(item), err)
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// validateMailDomain 校验收信域名：至少两段标签，标签只含字母、数字与连字符，
+// 且不以连字符开头或结尾；空白、分号等分隔符会被拒掉。
+func validateMailDomain(domain string) error {
+	d := strings.TrimSpace(domain)
+	if d == "" {
+		return fmt.Errorf("域名为空")
+	}
+	if len(d) > 253 {
+		return fmt.Errorf("域名过长")
+	}
+	labels := strings.Split(d, ".")
+	if len(labels) < 2 {
+		return fmt.Errorf("域名缺少点号")
+	}
+	for _, label := range labels {
+		if label == "" || len(label) > 63 {
+			return fmt.Errorf("域名标签长度不合法")
+		}
+		if strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return fmt.Errorf("域名标签不能以连字符开头或结尾")
+		}
+		for _, r := range label {
+			if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' {
+				return fmt.Errorf("域名含非法字符 %q", r)
+			}
+		}
+	}
+	return nil
 }
 
 func collectDatabaseChanges(in *servicesegment.DatabaseInput) ([]configChange, error) {
@@ -736,47 +905,4 @@ func (s *SetupService) commitSetup(
 	}
 	committed = true
 	return userID, nil
-}
-
-// 清掉初始化标记并删掉 source=local 的管理员；保留引导令牌摘要（否则谁都能重初始化），
-// 不清业务数据（reset 是重新配置连接与账号，不是清库）。
-func (s *SetupService) Reset(ctx context.Context) error {
-	if s.db == nil {
-		return fmt.Errorf("初始化向导未接线数据库句柄")
-	}
-	// 要删的账号在事务里查：判定与变更必须同源，否则中间插入的账号会漏删。
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("开启事务: %w", err)
-	}
-	committed := false
-	defer func() {
-		if committed {
-			return
-		}
-		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
-			slog.Error("回滚 setup reset 事务失败", "err", rbErr)
-		}
-	}()
-
-	ids, err := s.db.UserIDsByRoleAndSourceTx(ctx, tx, serviceuser.AdminRoleKey, "local")
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := s.db.DeleteUserTx(ctx, tx, id); err != nil {
-			return fmt.Errorf("删除初始化时创建的管理员 %d: %w", id, err)
-		}
-	}
-	if err := tx.DeleteSetting(ctx, servicesettings.SettingKeyInitialized); err != nil {
-		// 行本来就不在，状态已经是未初始化。
-		if !errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("清初始化标记: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交事务: %w", err)
-	}
-	committed = true
-	return nil
 }

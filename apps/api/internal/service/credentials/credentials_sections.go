@@ -15,20 +15,20 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/ldap"
-	"github.com/lau6code/lc-base/apps/api/internal/mail"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/ldap"
+	"github.com/lau6code/lc-mail/apps/api/internal/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // databaseProbeTimeout 不能太长：管理页面在同步等待这个结果。
 const databaseProbeTimeout = 10 * time.Second
 
-const s3ProbeContent = "lc-base 备份配置调整对象存储连通性测试"
+const s3ProbeContent = "lc-mail 备份配置调整对象存储连通性测试"
 
 // ── 各段的当前值（响应形态；口令不回显，只给"是否已设置"）────────────────
 
@@ -606,7 +606,7 @@ func probeLocalStorage(ctx context.Context, root string) (err error) {
 		}
 	}()
 	key := storage.GenerateKey(time.Now())
-	content := []byte("lc-base 备份配置调整连通性测试")
+	content := []byte("lc-mail 备份配置调整连通性测试")
 	if _, err := st.Put(ctx, key, strings.NewReader(string(content)), int64(len(content)), storage.PutMeta{}); err != nil {
 		return faults.NewProbeError(faults.ErrS3Unreachable, err.Error())
 	}
@@ -884,7 +884,7 @@ func mailSectionOf(cfg config.MailConfig) MailSection {
 
 func probeMail(ctx context.Context, cfg config.MailConfig, recipient string) error {
 	err := mail.Send(ctx, mailConfigOf(cfg), recipient,
-		"lc-base 备份配置调整连通性测试", "这是一封连通性测试邮件：收到即说明 SMTP 参数可用。")
+		"lc-mail 备份配置调整连通性测试", "这是一封连通性测试邮件：收到即说明 SMTP 参数可用。")
 	return faults.ClassifyMailProbeError(err)
 }
 

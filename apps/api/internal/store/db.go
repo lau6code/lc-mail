@@ -712,9 +712,9 @@ func (d *DB) Migrate(ctx context.Context) error {
 	return migrateHandle(ctx, h)
 }
 
-// 应用尚未应用的迁移文件。迁移是版本化的：一个文件只应用一次并记录校验和；
-// 已应用的文件不许再改，校验和变了直接报错要求新增迁移文件——重跑也补不上既有表的新列，
-// 校验和却会被更新，结构漂移就被静默吞掉。
+// 应用尚未应用的迁移文件。每个方言目录当前只有一个 0001_init.sql（完整表结构）；
+// 文件只应用一次并记录校验和：已应用的文件不许再改，校验和变了直接报错要求重建数据库——
+// 重跑补不上既有表的新列，校验和却会被更新，结构漂移就被静默吞掉。
 func migrateHandle(ctx context.Context, h *handle) error {
 	exec := func(q string, args ...any) (sql.Result, error) {
 		return h.sqlDB.ExecContext(ctx, h.render(q), args...)
@@ -752,8 +752,8 @@ func migrateHandle(ctx context.Context, h *handle) error {
 		if recorded, done := applied[name]; done {
 			if recorded != checksum {
 				return fmt.Errorf(
-					"迁移文件 %s 已经应用过，但内容与当初记录的不一致：改已应用的文件不会补齐既有表，"+
-						"请新增一个迁移文件（比如 %s）来做结构变更", name, nextMigrationName(names))
+					"迁移文件 %s 已经应用过，但内容与当初记录的不一致：重跑不会补齐既有表的结构，"+
+						"请重建数据库后重新部署", name)
 			}
 			continue
 		}
@@ -805,10 +805,6 @@ func writeAnchorPrefix(h *handle, exec func(string, ...any) (sql.Result, error))
 		return fmt.Errorf("写锚点表 %s: %w", MetaTable, err)
 	}
 	return nil
-}
-
-func nextMigrationName(names []string) string {
-	return fmt.Sprintf("%04d_next.sql", len(names)+1)
 }
 
 // 锚点表固定不带前缀，由代码建而非迁移文件，迁移收尾写入记录。

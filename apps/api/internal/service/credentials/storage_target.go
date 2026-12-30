@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
 )
 
 // TestStorageTargetS3 探测迁移目标对象存储的连通性；两把钥匙可以都不给，走环境变量 / 实例角色。

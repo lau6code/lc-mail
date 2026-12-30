@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/secret"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/secret"
 )
 
 // 载入配置凭据密钥：文件不存在返回 nil（未初始化实例尚无密钥），存在但读不出来则报错。

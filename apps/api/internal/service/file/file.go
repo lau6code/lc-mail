@@ -2,6 +2,8 @@ package file
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -10,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	serviceuser "github.com/lau6code/lc-base/apps/api/internal/service/user"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	serviceuser "github.com/lau6code/lc-mail/apps/api/internal/service/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 const defaultContentType = "application/octet-stream"
@@ -59,8 +61,11 @@ func NewFileService(o FileServiceOptions) *FileService {
 	return s
 }
 
-// Upload 先建 files 行、再写字节、最后回填大小与摘要：db 后端字节挂在 file_id 上，建行与写字节之间的短暂不一致由失败时删行兜住。
-func (s *FileService) Upload(ctx context.Context, filename, contentType string, r io.Reader, size int64, uploadedBy int64) (*domain.File, error) {
+// Upload 上传文件：先算内容摘要，同一上传者的同名同类型同摘要文件已经存在就复用那一行，
+// 不再写字节也不再建行；没有才建行落盘。
+// 复用按上传者分界：文件行的属主就是上传者，跨用户复用会让属主与权限判定说不清。
+// 内容流必须可回退：摘要要读一遍，落盘要再读一遍。
+func (s *FileService) Upload(ctx context.Context, filename, contentType string, r io.ReadSeeker, size int64, uploadedBy int64) (*domain.File, error) {
 	if s.initErr != nil {
 		return nil, s.initErr
 	}
@@ -87,6 +92,32 @@ func (s *FileService) Upload(ctx context.Context, filename, contentType string, 
 		return nil, errors.New("当前存储后端是空的")
 	}
 
+	// 摘要先算出来才知道有没有同一份文件；多读一个字节用来发现实际长度与声明长度不符。
+	hasher := sha256.New()
+	read, err := io.Copy(hasher, io.LimitReader(r, size+1))
+	if err != nil {
+		return nil, fmt.Errorf("算文件 %q 的摘要: %w", filename, err)
+	}
+	if read != size {
+		return nil, fmt.Errorf("文件 %q 的内容长度 = %d, 与声明的 %d 不符", filename, read, size)
+	}
+	checksum := hex.EncodeToString(hasher.Sum(nil))
+
+	existing, err := s.db.FileByContent(ctx, uploadedBy, filename, contentType, checksum)
+	if err == nil {
+		s.logger.Info("复用已有文件，未重复落盘",
+			"file_id", existing.ID, "filename", filename, "checksum", checksum)
+		return existing, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return nil, fmt.Errorf("按内容摘要查文件 %q: %w", filename, err)
+	}
+
+	// 摘要读完后要把内容流拨回开头，落盘要的是完整内容。
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("回退文件 %q 的内容流: %w", filename, err)
+	}
+
 	// 对象键由服务端生成，文件名只作元数据。
 	key := storage.GenerateKey(time.Now())
 
@@ -105,9 +136,13 @@ func (s *FileService) Upload(ctx context.Context, filename, contentType string, 
 	}
 
 	// FileID 必填（db 后端靠它挂字节）；SkipMetadata 留 false 使内容与元数据同事务更新。
-	checksum, err := st.Put(ctx, key, r, size, storage.PutMeta{FileID: row.ID, ActorID: &uploadedBy})
+	storedChecksum, err := st.Put(ctx, key, r, size, storage.PutMeta{FileID: row.ID, ActorID: &uploadedBy})
 	if err != nil {
 		return nil, s.abortUpload(ctx, st, key, row.ID, false, fmt.Errorf("写文件 %q 的内容: %w", filename, err))
+	}
+	if storedChecksum != checksum {
+		return nil, s.abortUpload(ctx, st, key, row.ID, true,
+			fmt.Errorf("写文件 %q 的内容摘要 = %s, 与读到的 %s 不符", filename, storedChecksum, checksum))
 	}
 
 	// 必须回填真实大小与摘要，否则迁移会因空摘要与源数据不符而中止。

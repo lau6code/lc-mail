@@ -48,7 +48,7 @@ type PasswordPayload struct {
 
 // 拼接顺序 username 在前、kid 在后，前后端必须一致。
 func PasswordKDFInfo(username, kid string) string {
-	return "lc-base password v1 | " + username + kid
+	return "lc-mail password v1 | " + username + kid
 }
 
 func PasswordB64(b []byte) string {

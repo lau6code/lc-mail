@@ -4,9 +4,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicefile "github.com/lau6code/lc-base/apps/api/internal/service/file"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicefile "github.com/lau6code/lc-mail/apps/api/internal/service/file"
 )
 
 // 回当前生效的站点图标（公开端点：未登录页也要显示，不能挂鉴权链）；

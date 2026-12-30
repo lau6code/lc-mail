@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
 )
 
 type ListFilesResponse struct {

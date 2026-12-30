@@ -6,10 +6,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/secret"
-	"github.com/lau6code/lc-base/apps/api/internal/service/configfile"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/secret"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/configfile"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // loadBackupForRewrite 读出备份配置并解密；读不回来就不改。

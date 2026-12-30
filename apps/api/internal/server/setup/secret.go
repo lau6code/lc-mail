@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
 )
 
 // setup 段秘密的绑定标识（信封的 username，参与 HKDF 派生）。
@@ -21,6 +21,10 @@ const (
 	SetupBindLabelS3AccessKey = "setup:storage.s3.access_key"
 	// SMTP 口令不绑某个账号，用固定常量。
 	SetupBindLabelMail = "setup:mail.smtp_password"
+	// 中继口令不绑某个账号，用固定常量。
+	SetupBindLabelMailServerRelay = "setup:mail_server.relay_password"
+	// DKIM 私钥不绑某个账号，用固定常量。
+	SetupBindLabelMailServerDKIM = "setup:mail_server.dkim_private_key"
 )
 
 // ResolveSetupSecret 解析 setup 段里的一个秘密：明文或信封都行，放行哪一种由 webapp.ResolvePassword 闸门决定。
@@ -76,4 +80,21 @@ func (h *Handlers) ResolveSetupMailPassword(
 		return nil, nil
 	}
 	return servicesegment.StrPtr(password), nil
+}
+
+// ResolveSetupMailServerSecret 解析邮件服务域里的一个密文项；返回 nil = 没给（保留当前值）。
+func (h *Handlers) ResolveSetupMailServerSecret(
+	ctx context.Context, bindLabel string, plaintext *string, env *crypto.PasswordEnvelope,
+) (*string, error) {
+	if plaintext == nil && env == nil {
+		return nil, nil
+	}
+	value, provided, err := h.ResolveSetupSecret(ctx, bindLabel, plaintext, env)
+	if err != nil {
+		return nil, err
+	}
+	if !provided {
+		return nil, nil
+	}
+	return servicesegment.StrPtr(value), nil
 }

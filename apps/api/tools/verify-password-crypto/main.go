@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
 )
 
 const vectorRelPath = "scripts/password-crypto-vectors.json"

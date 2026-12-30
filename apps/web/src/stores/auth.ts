@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import * as api from '@/api/auth'
 import { ApiError } from '@/api/client'
 import { errorMessageFrom } from '@/api/errorMessages'
+import { useMailStore } from '@/stores/mail'
 import type { User } from '@/types'
 
 /** 登录态；会话是 HttpOnly Cookie，前端只能问后端「我是谁」。 */
@@ -69,6 +70,8 @@ export const useAuthStore = defineStore('auth', {
     async logout() {
       await api.logout()
       this.user = null
+      // 邮箱文件夹是按人算的：登出就清掉，别让下一个人看见上一个人的文件夹。
+      useMailStore().reset()
     },
   },
 })

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 func ptr[T any](v T) *T { return &v }

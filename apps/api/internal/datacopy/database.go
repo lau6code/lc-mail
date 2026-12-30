@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // 一张要复制的表。
@@ -28,6 +28,7 @@ type tableSpec struct {
 }
 
 // 复制顺序：父表在前、子表在后；只有 users.avatar_file_id 指向后复制的 files，需要推迟回填。
+// 邮件域的表排在最后：它们引用 users、files 与 mail_messages，都已先行复制到位。
 var copyTables = []tableSpec{
 	{name: "users", conflictCols: []string{"id"}, primaryKey: []string{"id"}, deferredFK: []string{"avatar_file_id"}, serialID: "id"},
 	{name: "roles", conflictCols: []string{"key"}, primaryKey: []string{"id"}, serialID: "id",
@@ -42,6 +43,13 @@ var copyTables = []tableSpec{
 	{name: "storage_migration_runs", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
 	{name: "file_migration_staging", conflictCols: []string{"file_id"}, primaryKey: []string{"file_id"}},
 	{name: "ops_metric_samples", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_messages", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_message_recipients", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_attachments", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_folders", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_rules", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_reject_rules", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
+	{name: "mail_user_reject_rules", conflictCols: []string{"id"}, primaryKey: []string{"id"}, serialID: "id"},
 }
 
 type TableCopy struct {

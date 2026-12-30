@@ -40,7 +40,7 @@ func Default() *Config {
 			},
 		},
 		Core: CoreConfig{
-			SystemTitle:              "lc-base",
+			SystemTitle:              "lc-mail",
 			PublicURL:                "http://localhost:8082",
 			JWTTTLSeconds:            21600, // 6 小时
 			JWTRenewThresholdSeconds: 1800,  // 30 分钟
@@ -66,6 +66,21 @@ func Default() *Config {
 			SMTPPort:     587,
 			SMTPSecurity: "starttls",
 		},
+		MailServer: MailServerConfig{
+			SMTPPort:          DefaultMailServerSMTPPort,
+			MaxMessageBytes:   DefaultMailServerMaxMessageBytes,
+			MaxRecipients:     DefaultMailServerMaxRecipients,
+			SubmissionPort:    DefaultMailServerSubmissionPort,
+			SMTPSPort:         DefaultMailServerSMTPSPort,
+			IMAPPort:          DefaultMailServerIMAPPort,
+			POP3Port:          DefaultMailServerPOP3Port,
+			POP3SPort:         DefaultMailServerPOP3SPort,
+			AdKeywords:        append([]string(nil), DefaultMailServerAdKeywords...),
+			OutboundMode:      DefaultMailServerOutboundMode,
+			RelayPort:         DefaultMailServerRelayPort,
+			RelaySecurity:     DefaultMailServerRelaySecurity,
+			PlaintextFallback: true,
+		},
 		LDAP: LDAPConfig{UserSegment: "uid={0},ou=people", AllowCreate: true, TimeoutSec: 5},
 		Logging: LoggingConfig{
 			Level:  "info",
@@ -73,7 +88,7 @@ func Default() *Config {
 			File: FileLogConfig{
 				Enabled:    true,
 				Dir:        LogDir(defaultDataDir),
-				Filename:   "lc-base.log",
+				Filename:   "lc-mail.log",
 				MaxSizeMB:  64,
 				Rotate:     "daily",
 				RetainDays: 7,

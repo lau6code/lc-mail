@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 func (d *DB) GetSetting(ctx context.Context, key string) (*domain.Setting, error) {

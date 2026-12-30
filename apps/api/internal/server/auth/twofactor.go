@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicetwofactor "github.com/lau6code/lc-base/apps/api/internal/service/twofactor"
-	"github.com/lau6code/lc-base/apps/api/internal/totp"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicetwofactor "github.com/lau6code/lc-mail/apps/api/internal/service/twofactor"
+	"github.com/lau6code/lc-mail/apps/api/internal/totp"
 )
 
 // 二次认证状态值（登录响应的 status 字段）。

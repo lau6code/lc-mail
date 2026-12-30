@@ -90,5 +90,5 @@ jobs:
       - name: 上传二进制
         uses: actions/upload-artifact@v4
         with:
-          name: lc-base
-          path: bin/lc-base
+          name: lc-mail
+          path: bin/lc-mail

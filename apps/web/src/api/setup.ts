@@ -5,11 +5,15 @@ import type {
   SetupDatabaseInfo,
   SetupMail,
   SetupMailInfo,
+  SetupMailServer,
+  SetupMailServerInfo,
   SetupResult,
   SetupStatus,
   SetupStorage,
   SetupStorageInfo,
   StorageTestResult,
+  MailServerCertificateJob,
+  MailServerDNSGroup,
 } from '@/types'
 import type { PasswordEnvelope } from './passwordCrypto'
 
@@ -61,12 +65,21 @@ export interface SetupMailSection extends Omit<SetupMail, 'smtp_password'> {
   smtp_password_envelope?: PasswordEnvelope
 }
 
-/** 能走 setupSecrets.ts 的四段；LDAP 信封字段名与绑定标识不同。 */
+/** 邮件服务段：两个密文项各自与信封二选一；都不给表示没填，后端保留现值。 */
+export interface SetupMailServerSection extends Omit<SetupMailServer, 'relay_password' | 'dkim_private_key'> {
+  relay_password?: string
+  relay_password_envelope?: PasswordEnvelope
+  dkim_private_key?: string
+  dkim_private_key_envelope?: PasswordEnvelope
+}
+
+/** 能走 setupSecrets.ts 的段；LDAP 信封字段名与绑定标识不同。 */
 export type SetupSection =
   | SetupDatabaseSection
   | SetupCacheSection
   | SetupStorageSection
   | SetupMailSection
+  | SetupMailServerSection
 
 export interface SetupRequest {
   /** 引导令牌（客户端生成）；库里只存 sha256 摘要。 */
@@ -84,6 +97,8 @@ export interface SetupRequest {
   ldap?: SetupLdapSection
   /** 邮件服务（可选）：向导开关关闭时不提交。 */
   mail?: SetupMailSection
+  /** 邮件服务域（可选）：向导开关关闭时不提交，保留原配置。 */
+  mail_server?: SetupMailServerSection
 }
 
 export interface SetupTestResult {
@@ -132,3 +147,50 @@ export const setupStorage = (token: string) =>
 /** 生效邮件配置（不含口令，预填用）；GET 令牌走查询参数。 */
 export const setupMail = (token: string) =>
   get<SetupMailInfo>(`/setup/mail?bootstrap_token=${encodeURIComponent(token)}`)
+
+/** 生效的邮件服务配置（不含密文，预填用）；GET 令牌走查询参数。 */
+export const setupMailServer = (token: string) =>
+  get<SetupMailServerInfo>(`/setup/mail-server?bootstrap_token=${encodeURIComponent(token)}`)
+
+/**
+ * 收信域名要发布的 DNS 记录；domains 必传，向导期配置还没落库。
+ * subdomains 显式列出按子域处理的域名（空数组表示都不按子域）；ip 留空时后端探测本机出网地址。
+ */
+export const setupMailServerDNS = (
+  token: string,
+  domains: string[],
+  ip: string,
+  subdomains: string[],
+) => {
+  const query = new URLSearchParams({ bootstrap_token: token })
+  if (ip.trim()) query.set('ip', ip.trim())
+  if (domains.length > 0) query.set('domains', domains.join(','))
+  query.set('subdomains', subdomains.join(','))
+  return get<{ public_ip: string; groups: MailServerDNSGroup[] }>(
+    `/setup/mail-server/dns?${query.toString()}`,
+  )
+}
+
+/** 生成一对 DKIM 密钥；私钥只在这里回给向导，随后进密文设置项。 */
+export const setupMailServerDKIM = (token: string) =>
+  post<{ private_key: string; public_record: string }>('/setup/mail-server/dkim', {
+    bootstrap_token: token,
+  })
+
+/** 起一个证书签发任务；挑战方式固定为 HTTP-01，domains 是要签进证书的收信域名。 */
+export const setupMailServerCertificate = (
+  token: string,
+  contactEmail: string,
+  domains: string[],
+) =>
+  post<MailServerCertificateJob>('/setup/mail-server/certificate', {
+    bootstrap_token: token,
+    contact_email: contactEmail,
+    domains,
+  })
+
+/** 查证书签发任务的进度。 */
+export const setupMailServerCertificateStatus = (token: string, id: string) =>
+  get<MailServerCertificateJob>(
+    `/setup/mail-server/certificate/${encodeURIComponent(id)}?bootstrap_token=${encodeURIComponent(token)}`,
+  )

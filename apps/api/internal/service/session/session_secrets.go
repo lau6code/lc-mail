@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 const cacheKeyUserSecretsPrefix = "jwt-user-secrets:"

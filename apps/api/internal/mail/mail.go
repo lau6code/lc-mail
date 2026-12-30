@@ -1,4 +1,4 @@
-// Package mail 通过 SMTP 发信，目前只用于登录时的邮件二次认证验证码。
+// Package mail 通过 SMTP 发信：二次认证验证码、口令重置码、向导与凭据的测试邮件都走这里。
 package mail
 
 import (

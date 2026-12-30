@@ -7,12 +7,12 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	serviceuser "github.com/lau6code/lc-base/apps/api/internal/service/user"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	serviceuser "github.com/lau6code/lc-mail/apps/api/internal/service/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // UserListItem 是用户列表里的一项：用户本身再加登录锁定状态（在缓存里现算，不在库里）。

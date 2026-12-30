@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 // roles 表读取列；`key` 在 mysql 是保留字，必须经 QuoteIdent 加引号。

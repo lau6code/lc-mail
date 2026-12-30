@@ -13,6 +13,7 @@ export const GROUPS = [
   { key: 'database', titleKey: 'settings.groupDatabase' },
   { key: 'twofactor', titleKey: 'settings.groupTwoFactor' },
   { key: 'mail', titleKey: 'settings.groupMail' },
+  { key: 'mail_server', titleKey: 'settings.groupMailServer' },
   { key: 'ops', titleKey: 'settings.groupOps' },
 ] as const
 </script>

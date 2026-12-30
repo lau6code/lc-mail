@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/secret"
+	"github.com/lau6code/lc-mail/apps/api/internal/secret"
 )
 
 func SecretsKeyPath(dataDir string) string {
@@ -20,6 +20,8 @@ var credentialPaths = [][]string{
 	{"storage", "s3", "access_key"},
 	{"storage", "s3", "secret_key"},
 	{"mail", "smtp_password"},
+	{"mail_server", "relay_password"},
+	{"mail_server", "dkim_private_key"},
 }
 
 // credentialAAD 把密文与字段位置绑定，搬到别的字段上必然解密失败。

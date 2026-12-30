@@ -6,13 +6,29 @@ import type {
   SetupDatabase,
   SetupLdap,
   SetupMail,
+  SetupMailServer,
   SetupStorage,
   SetupStatus,
 } from '@/types'
 
-export type SetupStep = 'database' | 'cache' | 'storage' | 'ldap' | 'mail' | 'admin'
+export type SetupStep =
+  | 'database'
+  | 'cache'
+  | 'storage'
+  | 'ldap'
+  | 'mail'
+  | 'mail_server'
+  | 'admin'
 
-export const SETUP_STEPS: SetupStep[] = ['database', 'cache', 'storage', 'ldap', 'mail', 'admin']
+export const SETUP_STEPS: SetupStep[] = [
+  'database',
+  'cache',
+  'storage',
+  'ldap',
+  'mail',
+  'mail_server',
+  'admin',
+]
 
 /** LDAP 测试账号/口令只用于认证测试，不随 POST /setup 提交。 */
 export interface SetupLdapForm extends SetupLdap {
@@ -36,6 +52,7 @@ export interface SetupForm {
   storage: SetupStorage
   ldap: SetupLdapForm
   mail: SetupMailForm
+  mail_server: SetupMailServer
   admin: {
     username: string
     display_name: string
@@ -51,7 +68,7 @@ function initialForm(): SetupForm {
     public_url: window.location.origin,
     database: {
       driver: 'sqlite',
-      sqlite_path: '/data/db/lc-base.db',
+      sqlite_path: '/data/db/lc-mail.db',
       host: '',
       port: '',
       username: '',
@@ -64,7 +81,7 @@ function initialForm(): SetupForm {
     cache: {
       driver: 'local',
       local: { max_entries: 10000 },
-      redis: { host: '', port: '6379', password: '', prefix: 'lc:', db: 1 },
+      redis: { host: '', port: '6379', password: '', prefix: 'lc-mail:', db: 1 },
     },
     storage: {
       driver: 'local',
@@ -100,6 +117,30 @@ function initialForm(): SetupForm {
       from_address: '',
       test_recipient: '',
     },
+    mail_server: {
+      domains: [],
+      smtp_port: 25,
+      max_message_bytes: 26214400,
+      max_recipients: 50,
+      spam_filter_level: 0,
+      submission_port: 587,
+      smtps_port: 465,
+      imap_port: 993,
+      pop3_port: 110,
+      pop3s_port: 995,
+      outbound_mode: 'direct',
+      relay_host: '',
+      relay_port: 587,
+      relay_username: '',
+      relay_password: '',
+      relay_security: 'starttls',
+      plaintext_fallback: true,
+      dkim_selector: '',
+      dkim_private_key: '',
+      certificate_mode: '',
+      tls_cert: '',
+      tls_key: '',
+    },
     admin: {
       username: 'admin',
       display_name: '',
@@ -107,6 +148,19 @@ function initialForm(): SetupForm {
       password: '',
     },
   }
+}
+
+/** 域名列表既可能是数组，也可能是设置项里的 JSON 字符串；解析不了就报出来，不静默丢掉。 */
+function toDomainList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map((item) => String(item))
+  if (typeof value !== 'string' || value.trim() === '') return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (Array.isArray(parsed)) return parsed.map((item) => String(item))
+  } catch (err) {
+    console.warn('[setup] 解析 mail_server.domains 失败', err)
+  }
+  return []
 }
 
 /** 只列向导用得到的设置项键，逐字取自后端 AllSettingDefs()。 */
@@ -263,6 +317,106 @@ const FIELD_BINDINGS: Record<string, FieldBinding> = {
   'mail.from_address': {
     set: (f, v) => {
       f.mail.from_address = String(v ?? '')
+    },
+  },
+  'mail_server.domains': {
+    set: (f, v) => {
+      f.mail_server.domains = toDomainList(v)
+    },
+  },
+  'mail_server.smtp_port': {
+    set: (f, v) => {
+      f.mail_server.smtp_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.max_message_bytes': {
+    set: (f, v) => {
+      f.mail_server.max_message_bytes = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.max_recipients': {
+    set: (f, v) => {
+      f.mail_server.max_recipients = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.spam_filter_level': {
+    set: (f, v) => {
+      f.mail_server.spam_filter_level = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.submission_port': {
+    set: (f, v) => {
+      f.mail_server.submission_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.smtps_port': {
+    set: (f, v) => {
+      f.mail_server.smtps_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.imap_port': {
+    set: (f, v) => {
+      f.mail_server.imap_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.pop3_port': {
+    set: (f, v) => {
+      f.mail_server.pop3_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.pop3s_port': {
+    set: (f, v) => {
+      f.mail_server.pop3s_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.outbound_mode': {
+    set: (f, v) => {
+      f.mail_server.outbound_mode = String(v ?? '')
+    },
+  },
+  'mail_server.relay_host': {
+    set: (f, v) => {
+      f.mail_server.relay_host = String(v ?? '')
+    },
+  },
+  'mail_server.relay_port': {
+    set: (f, v) => {
+      f.mail_server.relay_port = typeof v === 'number' ? v : 0
+    },
+  },
+  'mail_server.relay_username': {
+    set: (f, v) => {
+      f.mail_server.relay_username = String(v ?? '')
+    },
+  },
+  'mail_server.relay_security': {
+    set: (f, v) => {
+      f.mail_server.relay_security = String(v ?? '')
+    },
+  },
+  'mail_server.plaintext_fallback': {
+    set: (f, v) => {
+      f.mail_server.plaintext_fallback = Boolean(v)
+    },
+  },
+  'mail_server.dkim_selector': {
+    set: (f, v) => {
+      f.mail_server.dkim_selector = String(v ?? '')
+    },
+  },
+  'mail_server.certificate_mode': {
+    set: (f, v) => {
+      f.mail_server.certificate_mode = String(v ?? '')
+    },
+  },
+  'mail_server.tls_cert': {
+    set: (f, v) => {
+      f.mail_server.tls_cert = String(v ?? '')
+    },
+  },
+  'mail_server.tls_key': {
+    set: (f, v) => {
+      f.mail_server.tls_key = String(v ?? '')
     },
   },
 }

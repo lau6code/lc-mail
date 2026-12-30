@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Document, Key, Lock, SwitchButton } from '@element-plus/icons-vue'
+import { Document, Key, Lock, Promotion, SwitchButton } from '@element-plus/icons-vue'
 import {
   ElButton,
   ElDialog,
@@ -10,6 +10,7 @@ import {
   ElFormItem,
   ElInput,
   ElMessage,
+  ElSwitch,
   type FormInstance,
   type FormRules,
 } from 'element-plus'
@@ -19,6 +20,7 @@ import { useRouter } from 'vue-router'
 
 import { errorMessageFrom, passwordTransportMessage } from '@/api/errorMessages'
 import { changePassword } from '@/api/auth'
+import { getMailSettings, updateMailSettings } from '@/api/mail'
 import { buildEnvelope, fetchPubKey, PasswordCryptoError } from '@/api/passwordTransport'
 import { useAuthStore } from '@/stores/auth'
 import { useSystemStore } from '@/stores/system'
@@ -59,6 +61,40 @@ function onAvatarUpdated(user: User | null) {
 }
 
 const tokensVisible = ref(false)
+
+const mailSettingsVisible = ref(false)
+const mailSettingsLoading = ref(false)
+const mailSettingsSaving = ref(false)
+const keepSentCopy = ref(true)
+
+watch(mailSettingsVisible, async (open) => {
+  if (!open) return
+  mailSettingsLoading.value = true
+  try {
+    keepSentCopy.value = (await getMailSettings()).keep_sent_copy
+  } catch (err) {
+    ElMessage.error(errorMessageFrom(err))
+    mailSettingsVisible.value = false
+  } finally {
+    mailSettingsLoading.value = false
+  }
+})
+
+/** 切换即保存：后端报错时回滚开关并提示，不让界面停在没生效的状态。 */
+async function onKeepSentCopyChange(value: string | number | boolean) {
+  const next = Boolean(value)
+  mailSettingsSaving.value = true
+  try {
+    const saved = await updateMailSettings({ keep_sent_copy: next })
+    keepSentCopy.value = saved.keep_sent_copy
+    ElMessage.success(t('mailSettings.saved'))
+  } catch (err) {
+    keepSentCopy.value = !next
+    ElMessage.error(errorMessageFrom(err))
+  } finally {
+    mailSettingsSaving.value = false
+  }
+}
 
 const passwordDialogVisible = ref(false)
 const formRef = ref<FormInstance>()
@@ -188,6 +224,9 @@ async function onLogout() {
             <ElDropdownItem v-if="!isLDAPUser" :icon="Lock" @click="passwordDialogVisible = true">
               {{ t('header.changePassword') }}
             </ElDropdownItem>
+            <ElDropdownItem :icon="Promotion" @click="mailSettingsVisible = true">
+              {{ t('header.mailSettings') }}
+            </ElDropdownItem>
             <ElDropdownItem :icon="Key" @click="tokensVisible = true">
               {{ t('header.tokens') }}
             </ElDropdownItem>
@@ -207,6 +246,22 @@ async function onLogout() {
   </header>
 
   <AvatarDialog v-model="avatarVisible" :user="auth.user" @updated="onAvatarUpdated" />
+
+  <ElDialog
+    v-model="mailSettingsVisible"
+    :title="t('mailSettings.title')"
+    width="420px"
+    :close-on-click-modal="false"
+  >
+    <div class="mail-settings">
+      <div class="mail-settings__row">
+        <span>{{ t('mailSettings.keepSentCopy') }}</span>
+        <ElSwitch :model-value="keepSentCopy" :disabled="mailSettingsLoading || mailSettingsSaving"
+          @update:model-value="onKeepSentCopyChange" />
+      </div>
+      <p class="mail-settings__hint">{{ t('mailSettings.hint') }}</p>
+    </div>
+  </ElDialog>
 
   <!-- 令牌表格列多，宽度适配宽屏且不超视口。 -->
   <ElDialog
@@ -361,5 +416,19 @@ async function onLogout() {
   border-color: transparent;
   background: rgb(255 255 255 / 8%);
   color: var(--app-rail-ink);
+}
+
+.mail-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.mail-settings__hint {
+  margin-top: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.6;
 }
 </style>

@@ -1,10 +1,10 @@
-.PHONY: help build build-api build-web embed-web test-live vet fmt run setup smoke clean check-i18n check-crypto check-settings-keys
+.PHONY: help build build-api build-web embed-web test-live test-migrate vet fmt run setup smoke clean check-i18n check-crypto check-settings-keys
 
 API_DIR    := apps/api
 WEB_DIR    := apps/web
 WEB_DIST   := $(WEB_DIR)/dist
 EMBED_DIST := $(API_DIR)/internal/web/dist
-BIN        := bin/lc-base
+BIN        := bin/lc-mail
 VERSION    ?=
 
 help: ## 显示可用命令
@@ -33,9 +33,13 @@ embed-web: ## 把前端产物拷进 Go 的嵌入目录
 	find $(EMBED_DIST) -mindepth 1 -maxdepth 1 ! -name placeholder ! -name .gitkeep -exec rm -rf {} +
 	cp -R $(WEB_DIST)/. $(EMBED_DIST)/
 
-# 方言差异只有连真库才验得出来；没配 LAU6_LIVE_* 时相关子测试跳过。
-test-live: ## 跑实库验证（需配 LAU6_LIVE_POSTGRES_* / LAU6_LIVE_MYSQL_*）
+# 方言差异只有连真库才验得出来；没配 LC_LIVE_* 时相关子测试跳过。
+# LC_LIVE_ 前缀是实库验证专用：运行时对该前缀放行（只有 go test 读它）。
+test-live: ## 跑实库验证（需配 LC_LIVE_POSTGRES_* / LC_LIVE_MYSQL_*）
 	cd $(API_DIR) && go test ./internal/storage/ ./internal/store/ -run Live -v -count=1
+
+test-migrate: ## 跑迁移测试：核对整库复制的表清单并端到端复制一遍
+	cd $(API_DIR) && go test ./internal/datacopy/ -count=1 -v
 
 vet: ## 静态检查
 	cd $(API_DIR) && go vet ./...

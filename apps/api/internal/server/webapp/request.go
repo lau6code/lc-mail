@@ -7,7 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 type MeResponse struct {

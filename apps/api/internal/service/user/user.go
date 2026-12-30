@@ -12,13 +12,13 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesession "github.com/lau6code/lc-base/apps/api/internal/service/session"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	servicetoken "github.com/lau6code/lc-base/apps/api/internal/service/token"
-	servicetwofactor "github.com/lau6code/lc-base/apps/api/internal/service/twofactor"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesession "github.com/lau6code/lc-mail/apps/api/internal/service/session"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	servicetoken "github.com/lau6code/lc-mail/apps/api/internal/service/token"
+	servicetwofactor "github.com/lau6code/lc-mail/apps/api/internal/service/twofactor"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // AdminRoleKey 是系统管理员角色键；「最后一个启用的管理员」= 拥有它且未禁用。

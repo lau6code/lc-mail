@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // ExpiryPolicy 支持永久有效、指定 expires_at（unix 秒）或都不给走默认 TTL；两者同时给是矛盾请求。

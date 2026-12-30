@@ -11,9 +11,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // MaxAvatarBytes 是头像大小上限（2 MiB），刻意做成常量而非设置项。
@@ -109,10 +109,13 @@ func (s *AvatarService) Set(ctx context.Context, userID int64, filename string, 
 	}
 	if err := s.db.UpdateUserAvatar(ctx, userID, &f.ID, &userID); err != nil {
 		// 引用没改成，新文件就成了没人指向的垃圾：删掉它，不留半截状态。
-		if derr := s.files.Delete(ctx, f.ID, u); derr != nil {
-			s.logger.Error("设置头像失败后删除新上传的文件失败", "file_id", f.ID, "err", derr)
-			return nil, errors.Join(fmt.Errorf("设置用户 %d 的头像: %w", userID, err),
-				fmt.Errorf("清理新上传的文件 %d: %w", f.ID, derr))
+		// 但复用的文件行就是当前头像本身，删了会留下指向已删文件的引用，只在确实是新传的文件时才清理。
+		if u.AvatarFileID == nil || *u.AvatarFileID != f.ID {
+			if derr := s.files.Delete(ctx, f.ID, u); derr != nil {
+				s.logger.Error("设置头像失败后删除新上传的文件失败", "file_id", f.ID, "err", derr)
+				return nil, errors.Join(fmt.Errorf("设置用户 %d 的头像: %w", userID, err),
+					fmt.Errorf("清理新上传的文件 %d: %w", f.ID, derr))
+			}
 		}
 		return nil, fmt.Errorf("设置用户 %d 的头像: %w", userID, err)
 	}

@@ -1,4 +1,4 @@
--- lc-base 初始表结构（SQLite 方言）
+-- lc-mail 初始表结构（SQLite 方言）
 -- 约定：时间戳统一存 unix 秒（INTEGER），布尔存 0/1 整数。
 -- SQLite 不支持把注释存进库：列的含义以本文件的行尾注释为准。
 
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS idx_users_disabled ON users(disabled);
 
--- 角色：权限的载体。基座只写入 admin 与 user 两个内置角色。
+-- 角色：权限的载体。系统只写入 admin 与 user 两个内置角色。
 CREATE TABLE IF NOT EXISTS roles (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,                -- 角色 ID
   key         TEXT    NOT NULL UNIQUE,                         -- 角色标识：admin | user
@@ -186,3 +186,135 @@ VALUES ('admin', '系统管理员', '可管理用户、角色与系统设置', 1
 INSERT OR IGNORE INTO roles (key, name, description, builtin, created_at, updated_at)
 VALUES ('user',  '普通用户',   '可使用自己的令牌与文件', 1,
         CAST(strftime('%s','now') AS INTEGER), CAST(strftime('%s','now') AS INTEGER));
+
+-- 邮件服务表结构（SQLite 方言）：邮件本体、收件关联、附件与自定义文件夹。
+-- 约定：时间戳统一存 unix 秒（INTEGER），布尔存 0/1 整数。
+-- 收件人地址列存 JSON 数组字符串（文本），读出时反序列化。
+
+-- 邮件本体：正文留表里，附件走文件存储服务（mail_attachments 只存文件引用）。
+CREATE TABLE IF NOT EXISTS mail_messages (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,                  -- 邮件 ID
+  direction      INTEGER NOT NULL CHECK(direction IN (0,1)),       -- 0 = 收信，1 = 发信
+  subject        TEXT    NOT NULL DEFAULT '',                       -- 主题（已消毒）
+  from_name      TEXT    NOT NULL DEFAULT '',                       -- 发件人显示名
+  from_address   TEXT    NOT NULL DEFAULT '',                       -- 发件人地址
+  reply_to       TEXT    NOT NULL DEFAULT '',                       -- 回复地址
+  to_address     TEXT    NOT NULL DEFAULT '[]',                     -- 收件人（JSON 数组）
+  cc_address     TEXT    NOT NULL DEFAULT '[]',                     -- 抄送（JSON 数组）
+  bcc_address    TEXT    NOT NULL DEFAULT '[]',                     -- 密送（JSON 数组）
+  text_body      TEXT    NOT NULL DEFAULT '',                       -- 纯文本正文
+  html_body      TEXT    NOT NULL DEFAULT '',                       -- HTML 正文（已消毒）
+  size_bytes     INTEGER NOT NULL DEFAULT 0,                        -- 原始报文大小（字节）
+  message_id     TEXT    NOT NULL DEFAULT '',                       -- RFC 5322 Message-ID
+  spf_pass       INTEGER NOT NULL DEFAULT 0 CHECK(spf_pass IN (0,1)), -- SPF 校验结果
+  dkim_pass      INTEGER NOT NULL DEFAULT 0 CHECK(dkim_pass IN (0,1)), -- DKIM 校验结果
+  delivery_error TEXT    NOT NULL DEFAULT '',                       -- 外发失败原因；空串 = 没有失败
+  received_at    INTEGER NOT NULL DEFAULT 0,                        -- 收信时间（unix 秒）
+  sent_at        INTEGER NOT NULL DEFAULT 0,                        -- 发信时间（unix 秒）
+  recalled_at    INTEGER NOT NULL DEFAULT 0,                        -- 撤回时间（unix 秒），0 = 未撤回
+  created_at     INTEGER NOT NULL,                                  -- 建档时间（unix 秒）
+  updated_at     INTEGER NOT NULL,                                  -- 更新时间（unix 秒）
+  created_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,   -- 创建者用户 ID；NULL = 无操作者
+  updated_by     INTEGER REFERENCES users(id) ON DELETE SET NULL    -- 最后修改者用户 ID；NULL = 无操作者
+);
+CREATE INDEX IF NOT EXISTS idx_mail_messages_created_at ON mail_messages(created_at);
+
+-- 收件关联：一封邮件对多个收件人各一行。
+-- folder 是 inbox / sent / deleted / junk，或自定义文件夹 ID 的十进制字符串；
+-- status 是 0 正常、1 已删除、2 垃圾。
+CREATE TABLE IF NOT EXISTS mail_message_recipients (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,                     -- 关联 ID
+  message_id INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE, -- 邮件 ID
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,        -- 收件人（平台用户 ID）
+  folder     TEXT    NOT NULL DEFAULT 'inbox',                      -- 所在文件夹
+  is_read    INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0,1)),   -- 已读
+  status     INTEGER NOT NULL DEFAULT 0 CHECK(status IN (0,1,2)), -- 状态：0 正常，1 已删除，2 垃圾
+  created_at INTEGER NOT NULL,                                     -- 关联创建时间（unix 秒）
+  CONSTRAINT uk_mail_message_recipients UNIQUE (message_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mail_message_recipients_user_folder ON mail_message_recipients(user_id, folder);
+
+-- 附件：只存文件存储服务里的文件引用，字节不在邮件库里。
+CREATE TABLE IF NOT EXISTS mail_attachments (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,                   -- 附件 ID
+  message_id   INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE, -- 所属邮件 ID
+  file_id      INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,        -- 文件存储服务里的文件 ID
+  filename     TEXT    NOT NULL DEFAULT '',                        -- 原始文件名
+  content_type TEXT    NOT NULL DEFAULT '',                        -- MIME 类型
+  size_bytes   INTEGER NOT NULL DEFAULT 0,                         -- 大小（字节）
+  created_at   INTEGER NOT NULL                                   -- 创建时间（unix 秒）
+);
+CREATE INDEX IF NOT EXISTS idx_mail_attachments_message ON mail_attachments(message_id);
+
+-- 自定义文件夹：系统文件夹不用这张表，删掉文件夹不影响邮件本身。
+CREATE TABLE IF NOT EXISTS mail_folders (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,                     -- 文件夹 ID
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 归属用户 ID
+  name       TEXT    NOT NULL,                                     -- 文件夹名
+  parent_id  INTEGER NOT NULL DEFAULT 0,                           -- 父文件夹 ID；0 = 顶层
+  created_at INTEGER NOT NULL,                                     -- 创建时间（unix 秒）
+  updated_at INTEGER NOT NULL                                      -- 更新时间（unix 秒）
+);
+CREATE INDEX IF NOT EXISTS idx_mail_folders_user ON mail_folders(user_id);
+
+-- 收信规则表结构（SQLite 方言）。
+-- 约定：时间戳统一存 unix 秒（INTEGER），布尔存 0/1 整数。
+-- conditions / actions 存 JSON 文本（形状见邮件服务规格 §6.5）。
+-- 转发失败统计三列由转发动作在运行时写入，成功转发一次即清零。
+
+CREATE TABLE IF NOT EXISTS mail_rules (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,                     -- 规则 ID
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 归属用户 ID
+  name       TEXT    NOT NULL,                                     -- 规则名
+  priority   INTEGER NOT NULL DEFAULT 0,                           -- 数值大者先执行
+  enabled    INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),  -- 是否启用
+  conditions TEXT    NOT NULL,                                     -- 条件 JSON 数组
+  actions    TEXT    NOT NULL,                                     -- 动作 JSON 数组
+  forward_fail_count    INTEGER NOT NULL DEFAULT 0,                -- 转发失败次数，成功转发一次即清零
+  forward_last_error    TEXT    NOT NULL DEFAULT '',               -- 最近一次转发失败原因
+  forward_last_error_at INTEGER NOT NULL DEFAULT 0,                -- 最近一次转发失败时间（unix 秒）
+  created_at INTEGER NOT NULL,                                     -- 创建时间（unix 秒）
+  updated_at INTEGER NOT NULL                                      -- 更新时间（unix 秒）
+);
+CREATE INDEX IF NOT EXISTS idx_mail_rules_user ON mail_rules(user_id);
+
+-- 拒收规则表结构（SQLite 方言）：管理员维护的实例级全局规则。
+-- 约定：时间戳统一存 unix 秒（INTEGER），布尔存 0/1 整数。
+-- (kind, value) 唯一：同类型同取值不重复建。
+
+CREATE TABLE IF NOT EXISTS mail_reject_rules (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,                     -- 规则 ID
+  kind       TEXT    NOT NULL CHECK(kind IN ('domain','email','ip')), -- 规则类型：domain / email / ip
+  value      TEXT    NOT NULL,                                     -- 取值：域名 / 邮箱 / IP / CIDR
+  note       TEXT    NOT NULL DEFAULT '',                          -- 备注
+  enabled    INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),   -- 是否启用
+  created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 操作者用户 ID
+  created_at INTEGER NOT NULL,                                     -- 创建时间（unix 秒）
+  updated_at INTEGER NOT NULL,                                     -- 更新时间（unix 秒）
+  CONSTRAINT uk_mail_reject_rules_kind_value UNIQUE (kind, value)
+);
+
+-- 个人拒收规则表结构（SQLite 方言）。
+-- 约定：时间戳统一存 unix 秒（INTEGER），布尔存 0/1 整数。
+-- (user_id, kind, value) 唯一：同一用户的同类型同取值不重复建；不同用户可各自建相同取值。
+
+CREATE TABLE IF NOT EXISTS mail_user_reject_rules (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,                     -- 规则 ID
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 归属用户 ID
+  kind       TEXT    NOT NULL CHECK(kind IN ('domain','email','ip')), -- 规则类型：domain / email / ip
+  value      TEXT    NOT NULL,                                     -- 取值：域名 / 邮箱 / IP / CIDR
+  note       TEXT    NOT NULL DEFAULT '',                          -- 备注
+  enabled    INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),   -- 是否启用
+  created_at INTEGER NOT NULL,                                     -- 创建时间（unix 秒）
+  updated_at INTEGER NOT NULL,                                     -- 更新时间（unix 秒）
+  CONSTRAINT uk_mail_user_reject_rules_user_kind_value UNIQUE (user_id, kind, value)
+);
+
+-- 用户邮件设置：与 users 一对一。约定同全库：布尔存 0/1，时间戳存 unix 秒（INTEGER）。
+-- 没有行 = 用户从未配置，各项取默认值（保留发件副本）。
+
+CREATE TABLE IF NOT EXISTS mail_user_settings (
+  user_id         INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, -- 归属用户 ID（同时是主键）
+  keep_sent_copy  INTEGER NOT NULL DEFAULT 1 CHECK(keep_sent_copy IN (0,1)),  -- 是否保留发件副本
+  updated_at      INTEGER NOT NULL                                            -- 更新时间（unix 秒）
+);

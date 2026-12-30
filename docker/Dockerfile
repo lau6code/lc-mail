@@ -39,7 +39,7 @@ RUN test -n "${VERSION}" || { echo "VERSION build argument is required" >&2; exi
     BUILD_TIME="$(date '+%Y-%m-%d %H:%M:%S')" && \
     CGO_ENABLED=0 go build -trimpath \
     -ldflags="-s -w -X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}'" \
-    -o /build/lc-base ./cmd
+    -o /build/lc-mail ./cmd
 
 # ── 运行阶段 ────────────────────────────────────────────────
 FROM cr.lau6code.com/library/ubuntu:26.04
@@ -47,10 +47,10 @@ FROM cr.lau6code.com/library/ubuntu:26.04
 ARG DOCS_URL
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates tzdata curl && \
+    apt-get install -y --no-install-recommends ca-certificates tzdata curl net-tools htop && \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=api /build/lc-base /usr/local/bin/lc-base
+COPY --from=api /build/lc-mail /usr/local/bin/lc-mail
 
 RUN mkdir -p /data/config /data/db /data/files /data/logs
 
@@ -60,11 +60,11 @@ ENV LC_DATA_DIR=/data \
     LC_LISTEN_ADDR=0.0.0.0:8082 \
     LC_DOCS_URL=${DOCS_URL}
 
-EXPOSE 8082
+EXPOSE 8082 25 465 587 993 110 995
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8082/healthz || exit 1
 
-ENTRYPOINT ["/usr/local/bin/lc-base"]
+ENTRYPOINT ["/usr/local/bin/lc-mail"]
 # 注意：**不写 CMD**：无参数即启动服务。写成 CMD ["serve"] 也对，但多一层没必要的转手。

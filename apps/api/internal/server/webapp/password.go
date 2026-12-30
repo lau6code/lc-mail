@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
 )
 
 // 口令传输模式（password_transport.mode）。

@@ -8,10 +8,19 @@ import {
   type FormInstance,
   type FormRules,
 } from 'element-plus'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { SetupDatabase } from '@/types'
+
+/** 各驱动的默认端口；sqlite 不连 TCP，没有端口。 */
+const DRIVER_PORTS: Record<string, string> = {
+  mysql: '3306',
+  postgres: '5432',
+}
+
+/** 默认库名；mysql 里库名即 schema。 */
+const DEFAULT_DB_NAME = 'lc_mail'
 
 const section = defineModel<SetupDatabase>({ required: true })
 const props = withDefaults(
@@ -23,6 +32,26 @@ const { t } = useI18n()
 const formRef = ref<FormInstance>()
 
 const sqliteSelected = computed(() => section.value.driver === 'sqlite')
+
+// 换驱动时补上该驱动的默认端口与默认库名：端口填错和库名填错都连不上，
+// 让用户每次手打一遍只是徒增输错的机会。
+// 只填空字段：用户自己填过的值不动。端口原先是上一个驱动的默认端口时跟着换，
+// 否则从 mysql 切到 postgres 会留着 3306。
+watch(
+  () => section.value.driver,
+  (driver, previous) => {
+    const port = DRIVER_PORTS[driver]
+    if (!port) return
+    const current = section.value.port.trim()
+    const previousPort = DRIVER_PORTS[previous ?? '']
+    if (!current || current === previousPort) {
+      section.value.port = port
+    }
+    if (!section.value.name.trim()) {
+      section.value.name = DEFAULT_DB_NAME
+    }
+  },
+)
 
 /** 规则文案随语言切换换对象；必须用绑定形式 :validate-on-rule-change="false"（裸写传字符串不生效），否则空表单冒必填错误。 */
 const rules = computed<FormRules>(() => ({

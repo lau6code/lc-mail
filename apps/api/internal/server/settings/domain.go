@@ -3,7 +3,7 @@ package settings
 
 import (
 	"github.com/go-chi/chi/v5"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
 )
 
 type Handlers struct {

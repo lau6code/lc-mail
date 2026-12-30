@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 // user_tokens 表读取列，顺序须与 scanUserToken 一致。

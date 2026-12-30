@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	servicesetup "github.com/lau6code/lc-base/apps/api/internal/service/setup"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	servicesetup "github.com/lau6code/lc-mail/apps/api/internal/service/setup"
 )
 
 // handleSetupStatus 返回初始化向导的状态（公开端点：不能有密文，service 层已处理）。
@@ -44,6 +45,8 @@ type SetupRequest struct {
 	Storage  *webapp.SetupStorageRequest  `json:"storage"`
 	LDAP     *webapp.SetupLDAPRequest     `json:"ldap"`
 	Mail     *webapp.SetupMailRequest     `json:"mail"`
+	// MailServer 是邮件服务域（收信 + 外发 + 证书）的配置段。
+	MailServer *webapp.SetupMailServerRequest `json:"mail_server"`
 }
 
 // 解析口令来源：认 admin_password 对象/明文、envelope、顶层平铺四种写法；认多种写法不等于都放行，由 ResolvePassword 按 mode 判定。
@@ -72,7 +75,25 @@ func (r SetupRequest) passwordSource() (*crypto.PasswordEnvelope, *string, error
 	return nil, &s, nil
 }
 
+// setupSubmitResponse 在向导结果之外告诉前端实例会重启：邮件服务端口与换库后的
+// 连接只有重启才会真正起来，前端要等实例回来再跳登录页。
+type setupSubmitResponse struct {
+	servicesetup.SetupResult
+	Restarting bool `json:"restarting"`
+}
+
+// setupRestartDelay 是提交响应与退出信号之间的间隔：
+// 退出信号一发出，在途连接的响应可能还没来得及送给客户端，前端就会把成功的初始化看成失败。
+const setupRestartDelay = 500 * time.Millisecond
+
 func (h *Handlers) handleSetupSubmit(w http.ResponseWriter, r *http.Request) {
+	// 重启能力必须在动手初始化之前确认：初始化已完成却没有重启，邮件服务端口与新库的
+	// 连接都不会起来，那时再报失败也来不及了。
+	if h.Restart == nil {
+		webapp.WriteError(w, http.StatusInternalServerError, webapp.ErrCodeInternal,
+			"服务未接线重启能力，初始化后的邮件服务端口不会启动")
+		return
+	}
 	var req SetupRequest
 	if err := h.DecodeJSON(w, r, &req); err != nil {
 		h.WriteDecodeError(w, r, err)
@@ -113,7 +134,13 @@ func (h *Handlers) handleSetupSubmit(w http.ResponseWriter, r *http.Request) {
 		h.WriteErrorFor(w, r, err)
 		return
 	}
-	webapp.WriteJSON(w, http.StatusOK, result)
+	webapp.WriteJSON(w, http.StatusOK, setupSubmitResponse{SetupResult: result, Restarting: true})
+	// 先把响应推给客户端再发退出信号：反过来的话客户端只会看到连接被断开。
+	if err := http.NewResponseController(w).Flush(); err != nil {
+		h.Logger.Error("初始化响应未能立即写出，实例仍会重启", "err", err)
+	}
+	h.Logger.Info("初始化完成，实例将重启以加载新配置并启动邮件服务端口")
+	time.AfterFunc(setupRestartDelay, h.Restart)
 }
 
 // 把提交里的连接参数解析成 SetupInput；口令与云存储凭据在这里就地解密，解析失败必须整体失败，不许带半截参数往下走。
@@ -169,6 +196,35 @@ func (h *Handlers) SetupInput(
 		}
 		in.Mail = &mailCfg
 	}
+	if req.MailServer != nil {
+		mailServerCfg, err := h.SetupMailServerInput(r, req.MailServer)
+		if err != nil {
+			return servicesetup.SetupInput{}, err
+		}
+		in.MailServer = &mailServerCfg
+	}
+	return in, nil
+}
+
+// SetupMailServerInput 解析邮件服务域段；两个密文项在这里就地解密，解析失败必须整体失败。
+func (h *Handlers) SetupMailServerInput(
+	r *http.Request, req *webapp.SetupMailServerRequest,
+) (servicesegment.MailServerInput, error) {
+	in := req.MailServerInput()
+	relayPassword, err := h.ResolveSetupMailServerSecret(
+		r.Context(), SetupBindLabelMailServerRelay,
+		req.RelayPassword, req.RelayPasswordEnvelope)
+	if err != nil {
+		return servicesegment.MailServerInput{}, err
+	}
+	in.RelayPassword = relayPassword
+	dkimKey, err := h.ResolveSetupMailServerSecret(
+		r.Context(), SetupBindLabelMailServerDKIM,
+		req.DKIMPrivateKey, req.DKIMPrivateKeyEnvelope)
+	if err != nil {
+		return servicesegment.MailServerInput{}, err
+	}
+	in.DKIMPrivateKey = dkimKey
 	return in, nil
 }
 

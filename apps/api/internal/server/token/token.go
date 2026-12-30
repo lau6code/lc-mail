@@ -5,9 +5,9 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	servicetoken "github.com/lau6code/lc-base/apps/api/internal/service/token"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	servicetoken "github.com/lau6code/lc-mail/apps/api/internal/service/token"
 )
 
 type ListTokensResponse struct {

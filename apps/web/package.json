@@ -1,5 +1,5 @@
 {
-  "name": "@lc-base/web",
+  "name": "@lc-mail/web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -13,6 +13,11 @@
     "@element-plus/icons-vue": "2.3.2",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/extension-text-style": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@tiptap/vue-3": "^3.35.3",
     "echarts": "^6.1.0",
     "element-plus": "^2.9.0",
     "pinia": "^2.3.0",

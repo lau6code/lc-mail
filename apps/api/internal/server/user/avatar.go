@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	servicefile "github.com/lau6code/lc-base/apps/api/internal/service/file"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	servicefile "github.com/lau6code/lc-mail/apps/api/internal/service/file"
 )
 
 func (h *Handlers) handleUploadAvatar(w http.ResponseWriter, r *http.Request) {

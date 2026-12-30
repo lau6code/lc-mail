@@ -190,6 +190,235 @@ export interface FileItem {
   updated_at: number
 }
 
+/** 邮件方向：0 = 收信，1 = 发信。 */
+export type MailDirection = 0 | 1
+
+export interface MailAttachment {
+  id: Id
+  message_id: Id
+  /** 文件存储服务里的文件 id。 */
+  file_id: Id
+  filename: string
+  content_type: string
+  size_bytes: number
+  /** unix 秒 */
+  created_at: number
+}
+
+/** 批量操作邮件的动作。 */
+export type BatchMessageAction = 'read' | 'unread' | 'move' | 'delete'
+
+/** 批量操作的结果：真正处理掉的邮件数。 */
+export interface MailBatchResult {
+  affected: number
+}
+
+/** 撤回结果里的一个收件人。 */
+export interface MailRecallRecipient {
+  address: string
+  /** 这封信在对方那里是否已经撤掉。 */
+  recalled: boolean
+  /** 没撤回来的原因；撤回来了就是空串。 */
+  reason?: string
+}
+
+/** 撤回的结果：逐个收件人说明撤没撤回来。 */
+export interface MailRecallResult {
+  /** 撤回时间（unix 秒）；一个站内收件人都没撤回来时为 0。 */
+  recalled_at: number
+  recipients: MailRecallRecipient[]
+}
+
+/** 写信页的预填内容：回复或转发带过来的收件人、主题与正文。 */
+export interface MailDraft {
+  to: string[]
+  cc: string[]
+  bcc: string[]
+  subject: string
+  /** 正文的纯文本：写信表单按它做非空校验。 */
+  body: string
+  /** 正文的 HTML：富文本编辑器按它显示。 */
+  htmlBody: string
+}
+
+export interface MailMessage {
+  id: Id
+  direction: MailDirection
+  subject: string
+  from_name: string
+  from_address: string
+  reply_to: string
+  to_address: string[]
+  cc_address: string[]
+  bcc_address: string[]
+  /** 列表响应不带正文，详情响应带。 */
+  text_body?: string
+  html_body?: string
+  size_bytes: number
+  /** RFC 5322 Message-ID。 */
+  message_id: string
+  spf_pass: boolean
+  dkim_pass: boolean
+  /** 外发失败原因；空串 = 没有失败。 */
+  delivery_error: string
+  /** 收信时间（unix 秒）；发信邮件为 0。 */
+  received_at: number
+  /** 发送时间（unix 秒）；收信邮件为 0。 */
+  sent_at: number
+  /** unix 秒 */
+  created_at: number
+  /** unix 秒 */
+  updated_at: number
+  /** 当前用户是否已读；列表与详情都带，缺字段按响应损坏处理。 */
+  is_read: boolean
+  /** 撤回时间（unix 秒）；0 = 未撤回。只有发出去的信会有这个值。 */
+  recalled_at: number
+  /** 附件清单；只有详情响应带。 */
+  attachments?: MailAttachment[]
+}
+
+/** 附件上传响应（POST /mail/attachments）。 */
+export interface MailAttachmentUpload {
+  /** 文件存储服务里的文件 id；发信时作为 attachment_file_ids 提交。 */
+  file_id: Id
+  filename: string
+  content_type: string
+  size_bytes: number
+}
+
+/**
+ * 发信投递结果：sent = 全部收件人投递成功；partial = 本地已收到、外部投递失败。
+ * 全部外部收件人且投递失败时后端回 502，不走这个 201 响应。
+ */
+export type MailDelivery = 'sent'
+
+/** 发信响应（POST /mail/messages）。 */
+export interface MailSendResult {
+  /** null = 发件人设置了不保留发件副本，「已发送」里没有这条记录。 */
+  id: Id | null
+  /** unix 秒 */
+  sent_at: number
+  delivery: MailDelivery
+}
+
+/** 本人发信设置，与后端 MailSettingsResult 逐字一致。 */
+export interface MailSettings {
+  keep_sent_copy: boolean
+}
+
+/** 发信请求体。 */
+export interface MailSendRequest {
+  to: string[]
+  cc: string[]
+  bcc: string[]
+  subject: string
+  text_body: string
+  html_body: string
+  reply_to: string
+  attachment_file_ids: Id[]
+}
+
+/** 文件夹列表项（GET /mail/folders）：系统文件夹 id 是固定名字，自定义文件夹是十进制 id 字符串。 */
+export interface MailFolder {
+  id: Id
+  name: string
+  system: boolean
+  /** 自定义文件夹的父文件夹 ID；0 = 顶层。系统文件夹没有这个字段。 */
+  parent_id?: Id
+}
+
+/** 新建 / 重命名返回的完整文件夹对象。 */
+export interface MailFolderRecord {
+  id: Id
+  user_id: Id
+  name: string
+  /** 0 = 顶层。 */
+  parent_id: Id
+  /** unix 秒 */
+  created_at: number
+  /** unix 秒 */
+  updated_at: number
+}
+
+/** 各文件夹的占用统计（GET /mail/folders/stats）。 */
+export interface MailFolderStat {
+  /** 文件夹键：系统文件夹用名字，自定义文件夹用十进制 id 字符串。 */
+  folder: string
+  /** 文件夹自己的名字；系统文件夹是英文名，自定义文件夹是用户起的名字。 */
+  name: string
+  /** 自顶层的显示路径，如 test/test1；系统文件夹就是自己的名字。 */
+  path: string
+  system: boolean
+  /** 层级深度：顶层为 0。 */
+  depth: number
+  /** 该文件夹及其所有子文件夹的邮件数量。 */
+  count: number
+  /** 该文件夹及其所有子文件夹里的未读邮件数。 */
+  unread_count: number
+  /** 该文件夹及其所有子文件夹占用的字节数。 */
+  size_bytes: number
+}
+
+/** 文件夹统计的完整结果。 */
+export interface MailFolderStats {
+  folders: MailFolderStat[]
+  /** 顶层文件夹合计（子文件夹的量已含在父文件夹里，不重复计）。 */
+  total_count: number
+  total_size_bytes: number
+}
+
+export type MailRuleField = 'from' | 'to' | 'subject' | 'text' | 'content'
+
+export type MailRuleOp = 'contains' | 'equals' | 'regex'
+
+export interface MailRuleCondition {
+  field: MailRuleField
+  op: MailRuleOp
+  value: string
+}
+
+export type MailRuleActionType = 'mark_read' | 'delete' | 'move' | 'forward'
+
+export interface MailRuleAction {
+  type: MailRuleActionType
+  /** type=move 时的目标文件夹键。 */
+  folder?: string
+  /** type=forward 时的目标地址列表，逐个地址独立投递。 */
+  addresses?: string[]
+  /** type=forward 时为 true 表示全部投递成功后删掉原件；缺省为 false 表示保留原件。 */
+  remove_original?: boolean
+}
+
+export interface MailRule {
+  id: Id
+  user_id: Id
+  name: string
+  /** 数值大者先执行。 */
+  priority: number
+  enabled: boolean
+  conditions: MailRuleCondition[]
+  actions: MailRuleAction[]
+  /** 转发失败次数，成功转发一次即清零。 */
+  forward_fail_count: number
+  /** 最近一次转发失败原因；没有失败时为空串。 */
+  forward_last_error: string
+  /** 最近一次转发失败时间（unix 秒）；没有失败时为 0。 */
+  forward_last_error_at: number
+  /** unix 秒 */
+  created_at: number
+  /** unix 秒 */
+  updated_at: number
+}
+
+/** POST /rules 与 PUT /rules/{id} 的请求体。 */
+export interface MailRuleInput {
+  name: string
+  priority: number
+  enabled: boolean
+  conditions: MailRuleCondition[]
+  actions: MailRuleAction[]
+}
+
 export interface SetupEnvPinned {
   key: string
   env_var: string
@@ -228,6 +457,8 @@ export interface SetupResult {
   cache_driver: string
   storage_driver: string
   ldap_enabled: boolean
+  /** 实例会重启（换库、加载新配置、启动邮件服务端口都要重启才生效）。 */
+  restarting?: boolean
 }
 
 export interface StorageTestResult {
@@ -315,6 +546,100 @@ export interface SetupMailInfo {
   smtp_username?: string
   smtp_security?: string
   from_address?: string
+}
+
+/** 邮件服务域的向导表单：收信域名、外发方式、DKIM 与证书。 */
+export interface SetupMailServer {
+  domains: string[]
+  smtp_port: number
+  max_message_bytes: number
+  max_recipients: number
+  spam_filter_level: number
+  submission_port: number
+  smtps_port: number
+  imap_port: number
+  pop3_port: number
+  pop3s_port: number
+  /** direct = 直投；relay = 交给中继。 */
+  outbound_mode: string
+  relay_host: string
+  relay_port: number
+  relay_username: string
+  /** 中继口令：表单是明文；发请求时换成信封或明文。 */
+  relay_password?: string
+  relay_security: string
+  plaintext_fallback: boolean
+  dkim_selector: string
+  /** DKIM 私钥：表单是明文；发请求时换成信封或明文。 */
+  dkim_private_key?: string
+  /** 空串 = 自己提供证书；http = 让后端自动签发（HTTP-01 挑战）。 */
+  certificate_mode: string
+  tls_cert: string
+  tls_key: string
+}
+
+/** 生效的邮件服务配置（GET /setup/mail-server）；两个密文项只回有没有值。 */
+export interface SetupMailServerInfo {
+  domains: string[]
+  smtp_port: number
+  max_message_bytes: number
+  max_recipients: number
+  spam_filter_level: number
+  submission_port: number
+  smtps_port: number
+  imap_port: number
+  pop3_port: number
+  pop3s_port: number
+  outbound_mode: string
+  relay_host: string
+  relay_port: number
+  relay_username: string
+  relay_security: string
+  plaintext_fallback: boolean
+  dkim_selector: string
+  tls_cert: string
+  tls_key: string
+  relay_password_set: boolean
+  dkim_private_key_set: boolean
+  certificate: MailServerCertificateInfo | null
+}
+
+/** 已落盘证书的信息。 */
+export interface MailServerCertificateInfo {
+  domains: string[]
+  not_before: string
+  not_after: string
+  /** 剩余天数；负数表示已过期。 */
+  days_left: number
+  issuer: string
+}
+
+/** 要发布到 DNS 的一条记录。 */
+export interface MailServerDNSRecord {
+  type: string
+  host: string
+  value: string
+  ttl: number
+  /** 记录的用途标识（a_root / mx / spf / dkim …），界面按它显示说明。 */
+  role: string
+}
+
+/** 某个域名下要发布的 DNS 记录清单。 */
+export interface MailServerDNSGroup {
+  domain: string
+  /** 主机列相对的 DNS 区域；域名是另一个收信域名的子域时是那个父域，主机列已补上子域前缀。 */
+  zone: string
+  records: MailServerDNSRecord[]
+}
+
+/** 证书签发任务的进度快照。 */
+export interface MailServerCertificateJob {
+  id: string
+  domains: string[]
+  /** running / succeeded / failed。 */
+  state: string
+  message: string
+  info: MailServerCertificateInfo | null
 }
 
 /** 生效的数据库连接信息（GET /setup/database）；不含口令。 */
@@ -405,4 +730,38 @@ export interface OpsLogFiles {
 export interface LogLine {
   seq: number
   text: string
+}
+
+/** 拒收规则；kind 取 domain / email / ip。 */
+export interface MailRejectRule {
+  id: number
+  kind: 'domain' | 'email' | 'ip'
+  value: string
+  note: string
+  enabled: boolean
+  created_by: number
+  /** 创建时间（unix 秒）。 */
+  created_at: number
+  /** 更新时间（unix 秒）。 */
+  updated_at: number
+}
+
+/** 用户自己的拒收规则：命中只在 RCPT 阶段拒收该用户这一个收件人。 */
+export interface MailUserRejectRule {
+  id: number
+  user_id: number
+  kind: MailRejectRule['kind']
+  value: string
+  note: string
+  enabled: boolean
+  /** 创建时间（unix 秒）。 */
+  created_at: number
+  /** 更新时间（unix 秒）。 */
+  updated_at: number
+}
+
+/** 拒收规则页的并集视图：全局只读，个人归本人。 */
+export interface MailRejectRulesUnion {
+  global: MailRejectRule[]
+  personal: MailUserRejectRule[]
 }

@@ -11,27 +11,29 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/ldap"
-	"github.com/lau6code/lc-base/apps/api/internal/log"
-	"github.com/lau6code/lc-base/apps/api/internal/server"
-	serviceaudit "github.com/lau6code/lc-base/apps/api/internal/service/audit"
-	serviceauth "github.com/lau6code/lc-base/apps/api/internal/service/auth"
-	servicecredentials "github.com/lau6code/lc-base/apps/api/internal/service/credentials"
-	servicefile "github.com/lau6code/lc-base/apps/api/internal/service/file"
-	"github.com/lau6code/lc-base/apps/api/internal/service/metrics"
-	"github.com/lau6code/lc-base/apps/api/internal/service/passwordreset"
-	servicesession "github.com/lau6code/lc-base/apps/api/internal/service/session"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	servicesetup "github.com/lau6code/lc-base/apps/api/internal/service/setup"
-	servicetoken "github.com/lau6code/lc-base/apps/api/internal/service/token"
-	servicetwofactor "github.com/lau6code/lc-base/apps/api/internal/service/twofactor"
-	serviceuser "github.com/lau6code/lc-base/apps/api/internal/service/user"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
-	"github.com/lau6code/lc-base/apps/api/internal/web"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/cert"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/ldap"
+	"github.com/lau6code/lc-mail/apps/api/internal/log"
+	"github.com/lau6code/lc-mail/apps/api/internal/server"
+	serviceaudit "github.com/lau6code/lc-mail/apps/api/internal/service/audit"
+	serviceauth "github.com/lau6code/lc-mail/apps/api/internal/service/auth"
+	servicecredentials "github.com/lau6code/lc-mail/apps/api/internal/service/credentials"
+	servicefile "github.com/lau6code/lc-mail/apps/api/internal/service/file"
+	servicemail "github.com/lau6code/lc-mail/apps/api/internal/service/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/metrics"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/passwordreset"
+	servicesession "github.com/lau6code/lc-mail/apps/api/internal/service/session"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	servicesetup "github.com/lau6code/lc-mail/apps/api/internal/service/setup"
+	servicetoken "github.com/lau6code/lc-mail/apps/api/internal/service/token"
+	servicetwofactor "github.com/lau6code/lc-mail/apps/api/internal/service/twofactor"
+	serviceuser "github.com/lau6code/lc-mail/apps/api/internal/service/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/web"
 )
 
 type app struct {
@@ -51,9 +53,11 @@ type app struct {
 	setup       *servicesetup.SetupService
 	audit       *serviceaudit.AuditService
 	files       *servicefile.FileService
+	mail        *servicemail.MailService
 	migrator    *storage.Migrator
 	keys        *crypto.PasswordKeyStore
 	metrics     *metrics.Collector
+	certs       *cert.Manager
 	server      *server.App
 
 	migrateMu sync.Mutex
@@ -109,6 +113,10 @@ func build(dataDir, version string) (*app, error) {
 
 	files := a.initFiles(logger)
 
+	if err := a.initMail(logger); err != nil {
+		return nil, err
+	}
+
 	avatar, icons := a.initMediaServices(files, logger)
 
 	a.initSetup(dataDir)
@@ -136,8 +144,13 @@ func build(dataDir, version string) (*app, error) {
 	if err := a.initServer(cfg, logger, cacheHandle, avatar, icons, twofactor, passwordReset); err != nil {
 		return nil, err
 	}
+	// 收信端口占用必须让启动失败：静默不收信等于邮件凭空消失。
+	if err := a.mail.Start(context.Background()); err != nil {
+		return nil, err
+	}
 	a.audit.StartRetention()
 	a.metrics.Start()
+	a.startCertRenewer()
 	return a, nil
 }
 
@@ -285,6 +298,29 @@ func (a *app) initFiles(logger *log.Logger) *servicefile.FileService {
 	return files
 }
 
+// initMail 建邮件服务：收信参数从设置快照现取，附件走文件存储服务。
+func (a *app) initMail(logger *log.Logger) error {
+	mailService, err := servicemail.NewMailService(servicemail.MailServiceOptions{
+		DB:    a.db,
+		Files: a.files,
+		// 提交端口的账号口令校验走认证服务（本地口令 + LDAP）。
+		Auth: a.auth,
+		// 邮件客户端允许用读写个人令牌当口令，与 Web 端共用同一把登录失败锁定。
+		Tokens: a.tokens,
+		Guard:  a.guard,
+		// 收信开关、域名与限额都要热生效，必须每次现取快照。
+		Snapshot: func() *config.Config {
+			return a.settings.Snapshot()
+		},
+		Logger: logger.Logger,
+	})
+	if err != nil {
+		return fmt.Errorf("构造邮件服务: %w", err)
+	}
+	a.mail = mailService
+	return nil
+}
+
 func (a *app) initMediaServices(files *servicefile.FileService, logger *log.Logger) (*servicefile.AvatarService, *servicefile.SiteIconService) {
 	avatar := servicefile.NewAvatarService(servicefile.AvatarServiceOptions{
 		DB:     a.db,
@@ -300,6 +336,13 @@ func (a *app) initMediaServices(files *servicefile.FileService, logger *log.Logg
 }
 
 func (a *app) initSetup(dataDir string) *servicesetup.SetupService {
+	// LC_ACME_CA_URL 指向证书签发机构；留空用默认的 Let's Encrypt 生产环境。
+	// 想先在 staging 环境把流程走一遍，就把它设成 staging 的目录地址。
+	a.certs = cert.NewManager(dataDir, a.logger.Logger, cert.Options{
+		CAURL: config.ACMECAURL(),
+		// 证书落盘后把运行中的 TLS 端口换成新证书：续签不用重启实例就能用上新证书。
+		ApplyCertificate: a.mail.ReloadTLS,
+	})
 	setup := servicesetup.NewSetupService(servicesetup.SetupDeps{
 		DB: a.db,
 		// 向导提交后靠设置管理器重建快照。
@@ -309,6 +352,9 @@ func (a *app) initSetup(dataDir string) *servicesetup.SetupService {
 		SecretsKeyPath: config.SecretsKeyPath(dataDir),
 		// 缓存热切换钩子，私钥搬运见 reloadCache。
 		ReloadCache: a.reloadCache,
+		// 证书签发器：向导里的签发端点与后台续签都用它。
+		Certs:   a.certs,
+		DataDir: dataDir,
 	})
 	a.setup = setup
 	return setup
@@ -384,6 +430,7 @@ func (a *app) initServer(
 		Setup:         a.setup,
 		Audit:         a.audit,
 		Files:         a.files,
+		Mail:          a.mail,
 		Avatar:        avatar,
 		Icons:         icons,
 		// 三个存储管理端点依赖 Migrator。
@@ -400,6 +447,7 @@ func (a *app) initServer(
 		CookieName: cfg.Session.CookieName,
 		Metrics:    a.metrics,
 		LogHub:     logger.Hub(),
+		Certs:      a.certs,
 		Restart:    a.restartInstance,
 	})
 	if err != nil {
@@ -440,6 +488,9 @@ func (a *app) close() error {
 		return nil
 	}
 	var errs []error
+	if a.mail != nil {
+		a.mail.Stop()
+	}
 	if a.audit != nil {
 		a.audit.Stop()
 	}
@@ -933,4 +984,27 @@ func joinErrs(errs []error) error {
 		out = fmt.Errorf("%w; %w", out, err)
 	}
 	return out
+}
+
+// 证书续签：证书快到期时自动重签，重签完把运行中的 TLS 端口换成新证书。
+func (a *app) startCertRenewer() {
+	if a.certs == nil {
+		return
+	}
+	a.certs.StartRenewer(context.Background(), func() (cert.RenewerConfig, bool) {
+		snap := a.settings.Snapshot()
+		if strings.TrimSpace(snap.MailServer.CertificateMode) != config.CertificateModeHTTP {
+			return cert.RenewerConfig{}, false
+		}
+		// 域名清单与向导/管理端签发共用同一份构造逻辑，续签不会签出另一套域名。
+		domains, err := a.setup.CertificateDomains()
+		if err != nil {
+			a.logger.Logger.Error("续签域名清单取不到，本轮跳过", "err", err)
+			return cert.RenewerConfig{}, false
+		}
+		return cert.RenewerConfig{
+			Domains:      domains,
+			ContactEmail: "postmaster@" + strings.TrimSpace(snap.MailServer.Domains[0]),
+		}, true
+	}, a.logger.Logger)
 }

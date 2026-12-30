@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/datacopy"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/datacopy"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // TargetNotEmptyError 带目标库各表的行数，让管理员看清要抹掉多少东西。

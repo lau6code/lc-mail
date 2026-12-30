@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
 )
 
 // 一份要复制到目标后端的对象。

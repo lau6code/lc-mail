@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // "新文件往哪写"的默认后端，与 files.backend（文件实际在哪）不同。

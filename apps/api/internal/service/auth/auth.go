@@ -11,14 +11,14 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/ldap"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesession "github.com/lau6code/lc-base/apps/api/internal/service/session"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	servicetoken "github.com/lau6code/lc-base/apps/api/internal/service/token"
-	serviceuser "github.com/lau6code/lc-base/apps/api/internal/service/user"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/ldap"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesession "github.com/lau6code/lc-mail/apps/api/internal/service/session"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	servicetoken "github.com/lau6code/lc-mail/apps/api/internal/service/token"
+	serviceuser "github.com/lau6code/lc-mail/apps/api/internal/service/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // dummyHash 用于时序均衡：用户不存在时也跑一次 bcrypt，使响应耗时与口令错误不可区分；cost 必须与 faults.LocalPasswordCost 一致。

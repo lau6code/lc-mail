@@ -1,4 +1,4 @@
--- lc-base 初始表结构（PostgreSQL 方言）
+-- lc-mail 初始表结构（PostgreSQL 方言）
 -- 约定：时间戳统一存 unix 秒（BIGINT），布尔用原生 BOOLEAN。
 -- 表与字段的中文说明用 COMMENT ON 写进库，psql 的 \d+ 能直接看到。
 
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS idx_users_disabled ON users(disabled);
 
--- 角色：权限的载体。基座只写入 admin 与 user 两个内置角色。
+-- 角色：权限的载体。系统只写入 admin 与 user 两个内置角色。
 CREATE TABLE IF NOT EXISTS roles (
   id          BIGSERIAL PRIMARY KEY,
   key         TEXT    NOT NULL UNIQUE,
@@ -212,7 +212,7 @@ COMMENT ON COLUMN users.updated_at IS '更新时间（unix 秒）';
 COMMENT ON COLUMN users.created_by IS '创建者用户 ID；NULL = 无操作者';
 COMMENT ON COLUMN users.updated_by IS '最后修改者用户 ID；NULL = 无操作者';
 
-COMMENT ON TABLE roles IS '角色：权限的载体。基座只写入 admin 与 user 两个内置角色';
+COMMENT ON TABLE roles IS '角色：权限的载体。系统只写入 admin 与 user 两个内置角色';
 COMMENT ON COLUMN roles.id IS '角色 ID';
 COMMENT ON COLUMN roles.key IS '角色标识：admin | user';
 COMMENT ON COLUMN roles.name IS '显示名';
@@ -329,3 +329,221 @@ COMMENT ON COLUMN ops_metric_samples.sampled_at IS '采样时刻（unix 秒）';
 COMMENT ON COLUMN ops_metric_samples.cpu_percent IS '进程占用的 CPU 百分比，单核为 100';
 COMMENT ON COLUMN ops_metric_samples.mem_bytes IS '进程向操作系统申请的内存总量（字节）';
 COMMENT ON COLUMN ops_metric_samples.created_at IS '落库时间（unix 秒）';
+
+-- 邮件服务表结构（PostgreSQL 方言）：邮件本体、收件关联、附件与自定义文件夹。
+-- 约定：时间戳统一存 unix 秒（BIGINT），布尔用原生 BOOLEAN。
+-- 收件人地址列存 JSON 数组字符串（TEXT），读出时反序列化。
+
+-- 邮件本体：正文留表里，附件走文件存储服务（mail_attachments 只存文件引用）。
+CREATE TABLE IF NOT EXISTS mail_messages (
+  id             BIGSERIAL PRIMARY KEY,
+  direction      INTEGER    NOT NULL CHECK(direction IN (0,1)),    -- 0 = 收信，1 = 发信
+  subject        TEXT       NOT NULL DEFAULT '',                    -- 主题（已消毒）
+  from_name      TEXT       NOT NULL DEFAULT '',                    -- 发件人显示名
+  from_address   TEXT       NOT NULL DEFAULT '',                    -- 发件人地址
+  reply_to       TEXT       NOT NULL DEFAULT '',                    -- 回复地址
+  to_address     TEXT       NOT NULL DEFAULT '[]',                  -- 收件人（JSON 数组）
+  cc_address     TEXT       NOT NULL DEFAULT '[]',                  -- 抄送（JSON 数组）
+  bcc_address    TEXT       NOT NULL DEFAULT '[]',                  -- 密送（JSON 数组）
+  text_body      TEXT       NOT NULL DEFAULT '',                    -- 纯文本正文
+  html_body      TEXT       NOT NULL DEFAULT '',                    -- HTML 正文（已消毒）
+  size_bytes     BIGINT     NOT NULL DEFAULT 0,                     -- 原始报文大小（字节）
+  message_id     TEXT       NOT NULL DEFAULT '',                    -- RFC 5322 Message-ID
+  spf_pass       BOOLEAN    NOT NULL DEFAULT false,                 -- SPF 校验结果
+  dkim_pass      BOOLEAN    NOT NULL DEFAULT false,                 -- DKIM 校验结果
+  delivery_error TEXT       NOT NULL DEFAULT '',                    -- 外发失败原因；空串 = 没有失败
+  received_at    BIGINT     NOT NULL DEFAULT 0,                     -- 收信时间（unix 秒）
+  sent_at        BIGINT     NOT NULL DEFAULT 0,                     -- 发信时间（unix 秒）
+  recalled_at    BIGINT     NOT NULL DEFAULT 0,                     -- 撤回时间（unix 秒），0 = 未撤回
+  created_at     BIGINT     NOT NULL,                               -- 建档时间（unix 秒）
+  updated_at     BIGINT     NOT NULL,                               -- 更新时间（unix 秒）
+  created_by     BIGINT REFERENCES users(id) ON DELETE SET NULL,    -- 创建者用户 ID；NULL = 无操作者
+  updated_by     BIGINT REFERENCES users(id) ON DELETE SET NULL     -- 最后修改者用户 ID；NULL = 无操作者
+);
+CREATE INDEX IF NOT EXISTS idx_mail_messages_created_at ON mail_messages(created_at);
+
+-- 收件关联：一封邮件对多个收件人各一行。
+-- folder 是 inbox / sent / deleted / junk，或自定义文件夹 ID 的十进制字符串；
+-- status 是 0 正常、1 已删除、2 垃圾。
+CREATE TABLE IF NOT EXISTS mail_message_recipients (
+  id         BIGSERIAL PRIMARY KEY,
+  message_id BIGINT  NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE, -- 邮件 ID
+  user_id    BIGINT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,        -- 收件人（平台用户 ID）
+  folder     TEXT    NOT NULL DEFAULT 'inbox',                     -- 所在文件夹
+  is_read    BOOLEAN NOT NULL DEFAULT false,                      -- 已读
+  status     INTEGER NOT NULL DEFAULT 0 CHECK(status IN (0,1,2)), -- 状态：0 正常，1 已删除，2 垃圾
+  created_at BIGINT  NOT NULL,                                    -- 关联创建时间（unix 秒）
+  CONSTRAINT uk_mail_message_recipients UNIQUE (message_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mail_message_recipients_user_folder ON mail_message_recipients(user_id, folder);
+
+-- 附件：只存文件存储服务里的文件引用，字节不在邮件库里。
+CREATE TABLE IF NOT EXISTS mail_attachments (
+  id           BIGSERIAL PRIMARY KEY,
+  message_id   BIGINT NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE, -- 所属邮件 ID
+  file_id      BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE,        -- 文件存储服务里的文件 ID
+  filename     TEXT   NOT NULL DEFAULT '',                       -- 原始文件名
+  content_type TEXT   NOT NULL DEFAULT '',                       -- MIME 类型
+  size_bytes   BIGINT NOT NULL DEFAULT 0,                        -- 大小（字节）
+  created_at   BIGINT NOT NULL                                   -- 创建时间（unix 秒）
+);
+CREATE INDEX IF NOT EXISTS idx_mail_attachments_message ON mail_attachments(message_id);
+
+-- 自定义文件夹：系统文件夹不用这张表，删掉文件夹不影响邮件本身。
+CREATE TABLE IF NOT EXISTS mail_folders (
+  id         BIGSERIAL PRIMARY KEY,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 归属用户 ID
+  name       TEXT   NOT NULL,                                    -- 文件夹名
+  parent_id  BIGINT NOT NULL DEFAULT 0,                          -- 父文件夹 ID；0 = 顶层
+  created_at BIGINT NOT NULL,                                    -- 创建时间（unix 秒）
+  updated_at BIGINT NOT NULL                                     -- 更新时间（unix 秒）
+);
+CREATE INDEX IF NOT EXISTS idx_mail_folders_user ON mail_folders(user_id);
+
+-- 收信规则表结构（PostgreSQL 方言）。
+-- 约定：时间戳统一存 unix 秒（BIGINT），布尔用原生 BOOLEAN。
+-- conditions / actions 存 JSON 文本（形状见邮件服务规格 §6.5）。
+-- 转发失败统计三列由转发动作在运行时写入，成功转发一次即清零。
+
+CREATE TABLE IF NOT EXISTS mail_rules (
+  id         BIGSERIAL PRIMARY KEY,
+  user_id    BIGINT  NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 归属用户 ID
+  name       TEXT    NOT NULL,                                        -- 规则名
+  priority   INTEGER NOT NULL DEFAULT 0,                              -- 数值大者先执行
+  enabled    BOOLEAN NOT NULL DEFAULT true,                           -- 是否启用
+  conditions TEXT    NOT NULL,                                        -- 条件 JSON 数组
+  actions    TEXT    NOT NULL,                                        -- 动作 JSON 数组
+  forward_fail_count    BIGINT NOT NULL DEFAULT 0,                    -- 转发失败次数，成功转发一次即清零
+  forward_last_error    TEXT   NOT NULL DEFAULT '',                   -- 最近一次转发失败原因
+  forward_last_error_at BIGINT NOT NULL DEFAULT 0,                    -- 最近一次转发失败时间（unix 秒）
+  created_at BIGINT  NOT NULL,                                        -- 创建时间（unix 秒）
+  updated_at BIGINT  NOT NULL                                         -- 更新时间（unix 秒）
+);
+CREATE INDEX IF NOT EXISTS idx_mail_rules_user ON mail_rules(user_id);
+
+-- 拒收规则表结构（PostgreSQL 方言）：管理员维护的实例级全局规则。
+-- 约定：时间戳统一存 unix 秒（BIGINT），布尔用原生 BOOLEAN。
+
+CREATE TABLE IF NOT EXISTS mail_reject_rules (
+  id         BIGSERIAL PRIMARY KEY,
+  kind       TEXT    NOT NULL CHECK(kind IN ('domain','email','ip')),
+  value      TEXT    NOT NULL,
+  note       TEXT    NOT NULL DEFAULT '',
+  enabled    BOOLEAN NOT NULL DEFAULT true,
+  created_by BIGINT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at BIGINT  NOT NULL,
+  updated_at BIGINT  NOT NULL,
+  UNIQUE(kind, value)
+);
+
+-- 个人拒收规则表结构（PostgreSQL 方言）。
+-- 约定：时间戳统一存 unix 秒（BIGINT），布尔用原生 BOOLEAN。
+
+CREATE TABLE IF NOT EXISTS mail_user_reject_rules (
+  id         BIGSERIAL PRIMARY KEY,
+  user_id    BIGINT  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind       TEXT    NOT NULL CHECK(kind IN ('domain','email','ip')),
+  value      TEXT    NOT NULL,
+  note       TEXT    NOT NULL DEFAULT '',
+  enabled    BOOLEAN NOT NULL DEFAULT true,
+  created_at BIGINT  NOT NULL,
+  updated_at BIGINT  NOT NULL,
+  UNIQUE(user_id, kind, value)
+);
+
+CREATE TABLE IF NOT EXISTS mail_user_settings (
+  user_id         BIGINT  NOT NULL PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  keep_sent_copy  BOOLEAN NOT NULL DEFAULT true,
+  updated_at      BIGINT  NOT NULL
+);
+
+-- 表与字段的中文说明。
+COMMENT ON TABLE mail_messages IS '邮件本体：正文留表里，附件走文件存储服务';
+COMMENT ON COLUMN mail_messages.id IS '邮件 ID';
+COMMENT ON COLUMN mail_messages.direction IS '0 = 收信，1 = 发信';
+COMMENT ON COLUMN mail_messages.subject IS '主题（已消毒）';
+COMMENT ON COLUMN mail_messages.from_name IS '发件人显示名';
+COMMENT ON COLUMN mail_messages.from_address IS '发件人地址';
+COMMENT ON COLUMN mail_messages.reply_to IS '回复地址';
+COMMENT ON COLUMN mail_messages.to_address IS '收件人（JSON 数组）';
+COMMENT ON COLUMN mail_messages.cc_address IS '抄送（JSON 数组）';
+COMMENT ON COLUMN mail_messages.bcc_address IS '密送（JSON 数组）';
+COMMENT ON COLUMN mail_messages.text_body IS '纯文本正文';
+COMMENT ON COLUMN mail_messages.html_body IS 'HTML 正文（已消毒）';
+COMMENT ON COLUMN mail_messages.size_bytes IS '原始报文大小（字节）';
+COMMENT ON COLUMN mail_messages.message_id IS 'RFC 5322 Message-ID';
+COMMENT ON COLUMN mail_messages.spf_pass IS 'SPF 校验结果';
+COMMENT ON COLUMN mail_messages.dkim_pass IS 'DKIM 校验结果';
+COMMENT ON COLUMN mail_messages.delivery_error IS '外发失败原因；空串 = 没有失败';
+COMMENT ON COLUMN mail_messages.received_at IS '收信时间（unix 秒）';
+COMMENT ON COLUMN mail_messages.sent_at IS '发信时间（unix 秒）';
+COMMENT ON COLUMN mail_messages.recalled_at IS '撤回时间（unix 秒），0 = 未撤回';
+COMMENT ON COLUMN mail_messages.created_at IS '建档时间（unix 秒）';
+COMMENT ON COLUMN mail_messages.updated_at IS '更新时间（unix 秒）';
+COMMENT ON COLUMN mail_messages.created_by IS '创建者用户 ID；NULL = 无操作者';
+COMMENT ON COLUMN mail_messages.updated_by IS '最后修改者用户 ID；NULL = 无操作者';
+
+COMMENT ON TABLE mail_message_recipients IS '收件关联：一封邮件对多个收件人各一行';
+COMMENT ON COLUMN mail_message_recipients.id IS '关联 ID';
+COMMENT ON COLUMN mail_message_recipients.message_id IS '邮件 ID';
+COMMENT ON COLUMN mail_message_recipients.user_id IS '收件人（平台用户 ID）';
+COMMENT ON COLUMN mail_message_recipients.folder IS '所在文件夹：inbox / sent / deleted / junk 或自定义文件夹 ID';
+COMMENT ON COLUMN mail_message_recipients.is_read IS '已读';
+COMMENT ON COLUMN mail_message_recipients.status IS '状态：0 正常，1 已删除，2 垃圾';
+COMMENT ON COLUMN mail_message_recipients.created_at IS '关联创建时间（unix 秒）';
+
+COMMENT ON TABLE mail_attachments IS '附件：只存文件存储服务里的文件引用';
+COMMENT ON COLUMN mail_attachments.id IS '附件 ID';
+COMMENT ON COLUMN mail_attachments.message_id IS '所属邮件 ID';
+COMMENT ON COLUMN mail_attachments.file_id IS '文件存储服务里的文件 ID';
+COMMENT ON COLUMN mail_attachments.filename IS '原始文件名';
+COMMENT ON COLUMN mail_attachments.content_type IS 'MIME 类型';
+COMMENT ON COLUMN mail_attachments.size_bytes IS '大小（字节）';
+COMMENT ON COLUMN mail_attachments.created_at IS '创建时间（unix 秒）';
+
+COMMENT ON TABLE mail_folders IS '用户的自定义邮件文件夹';
+COMMENT ON COLUMN mail_folders.id IS '文件夹 ID';
+COMMENT ON COLUMN mail_folders.user_id IS '归属用户 ID';
+COMMENT ON COLUMN mail_folders.name IS '文件夹名';
+COMMENT ON COLUMN mail_folders.parent_id IS '父文件夹 ID；0 = 顶层';
+COMMENT ON COLUMN mail_folders.created_at IS '创建时间（unix 秒）';
+COMMENT ON COLUMN mail_folders.updated_at IS '更新时间（unix 秒）';
+
+COMMENT ON TABLE mail_rules IS '收信规则：邮件落库时按 priority 降序、id 升序同步执行';
+COMMENT ON COLUMN mail_rules.id IS '规则 ID';
+COMMENT ON COLUMN mail_rules.user_id IS '归属用户 ID';
+COMMENT ON COLUMN mail_rules.name IS '规则名';
+COMMENT ON COLUMN mail_rules.priority IS '数值大者先执行';
+COMMENT ON COLUMN mail_rules.enabled IS '是否启用';
+COMMENT ON COLUMN mail_rules.conditions IS '条件 JSON 数组';
+COMMENT ON COLUMN mail_rules.actions IS '动作 JSON 数组';
+COMMENT ON COLUMN mail_rules.forward_fail_count IS '转发失败次数，成功转发一次即清零';
+COMMENT ON COLUMN mail_rules.forward_last_error IS '最近一次转发失败原因';
+COMMENT ON COLUMN mail_rules.forward_last_error_at IS '最近一次转发失败时间（unix 秒）';
+COMMENT ON COLUMN mail_rules.created_at IS '创建时间（unix 秒）';
+COMMENT ON COLUMN mail_rules.updated_at IS '更新时间（unix 秒）';
+
+COMMENT ON TABLE mail_reject_rules IS '拒收规则：命中即在 SMTP 收信阶段拒收该邮件';
+COMMENT ON COLUMN mail_reject_rules.id IS '规则 ID';
+COMMENT ON COLUMN mail_reject_rules.kind IS '规则类型：domain / email / ip';
+COMMENT ON COLUMN mail_reject_rules.value IS '取值：域名 / 邮箱 / IP / CIDR';
+COMMENT ON COLUMN mail_reject_rules.note IS '备注';
+COMMENT ON COLUMN mail_reject_rules.enabled IS '是否启用';
+COMMENT ON COLUMN mail_reject_rules.created_by IS '操作者用户 ID';
+COMMENT ON COLUMN mail_reject_rules.created_at IS '创建时间（unix 秒）';
+COMMENT ON COLUMN mail_reject_rules.updated_at IS '更新时间（unix 秒）';
+
+COMMENT ON TABLE mail_user_reject_rules IS '个人拒收规则：命中只在 RCPT 阶段拒收该用户这一个收件人';
+COMMENT ON COLUMN mail_user_reject_rules.id IS '规则 ID';
+COMMENT ON COLUMN mail_user_reject_rules.user_id IS '归属用户 ID';
+COMMENT ON COLUMN mail_user_reject_rules.kind IS '规则类型：domain / email / ip';
+COMMENT ON COLUMN mail_user_reject_rules.value IS '取值：域名 / 邮箱 / IP / CIDR';
+COMMENT ON COLUMN mail_user_reject_rules.note IS '备注';
+COMMENT ON COLUMN mail_user_reject_rules.enabled IS '是否启用';
+COMMENT ON COLUMN mail_user_reject_rules.created_at IS '创建时间（unix 秒）';
+COMMENT ON COLUMN mail_user_reject_rules.updated_at IS '更新时间（unix 秒）';
+
+COMMENT ON TABLE mail_user_settings IS '用户邮件设置：与 users 一对一，无行 = 各项取默认值';
+COMMENT ON COLUMN mail_user_settings.user_id IS '归属用户 ID（同时是主键）';
+COMMENT ON COLUMN mail_user_settings.keep_sent_copy IS '是否保留发件副本';
+COMMENT ON COLUMN mail_user_settings.updated_at IS '更新时间（unix 秒）';

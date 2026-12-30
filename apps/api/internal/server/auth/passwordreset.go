@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 type PasswordResetRequest struct {

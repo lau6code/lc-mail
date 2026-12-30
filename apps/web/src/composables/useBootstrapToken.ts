@@ -1,7 +1,7 @@
-/** 引导令牌由客户端生成并持久化到 localStorage；每次进向导重新生成会导致 setup reset 后无法初始化。 */
+/** 引导令牌由客户端生成并持久化到 localStorage；配置密钥由它派生，重新生成一把会让已有的 secrets.key 对不上。 */
 import { ref } from 'vue'
 
-const STORAGE_KEY = 'lc-base.bootstrap_token'
+const STORAGE_KEY = 'lc-mail.bootstrap_token'
 
 /** 令牌长度（字符数）；服务端只校验 16..128 长度界。 */
 const TOKEN_LENGTH = 32
@@ -52,7 +52,7 @@ function readStoredToken(): string | null {
     return stored
   } catch (err) {
     persisted.value = false
-    console.warn('[setup] 读取引导令牌失败，重置实例后将无法重新初始化', err)
+    console.warn('[setup] 读取引导令牌失败，重新初始化时将无法沿用同一把令牌', err)
     return null
   }
 }
@@ -69,7 +69,7 @@ function writeStoredToken(value: string): void {
     persisted.value = true
   } catch (err) {
     persisted.value = false
-    console.warn('[setup] 引导令牌写入 localStorage 失败，重置实例后将无法重新初始化', err)
+    console.warn('[setup] 引导令牌写入 localStorage 失败，重新初始化时将无法沿用同一把令牌', err)
   }
 }
 

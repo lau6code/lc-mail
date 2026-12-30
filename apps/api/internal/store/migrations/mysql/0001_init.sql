@@ -1,4 +1,4 @@
--- lc-base 初始表结构（MySQL 方言）
+-- lc-mail 初始表结构（MySQL 方言）
 -- 约定：时间戳统一存 unix 秒（BIGINT），布尔存 0/1（TINYINT）。
 --
 -- 注意：TEXT 列的两条硬约束（MySQL 5.7 实测）：
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS users (
   CONSTRAINT fk_users_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账户：登录名、口令散列、头像与二次认证信息';
 
--- 角色：权限的载体。基座只写入 admin 与 user 两个内置角色。
+-- 角色：权限的载体。系统只写入 admin 与 user 两个内置角色。
 CREATE TABLE IF NOT EXISTS roles (
   id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '角色 ID',
   `key`       VARCHAR(191) NOT NULL UNIQUE COMMENT '角色标识：admin | user',
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS roles (
   updated_by  BIGINT       NULL COMMENT '最后修改者用户 ID；NULL = 无操作者',
   CONSTRAINT fk_roles_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_roles_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色：权限的载体。基座只写入 admin 与 user 两个内置角色';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色：权限的载体。系统只写入 admin 与 user 两个内置角色';
 
 -- 用户与角色的关联：一个用户可以有多个角色。
 CREATE TABLE IF NOT EXISTS user_roles (
@@ -231,3 +231,150 @@ INSERT IGNORE INTO roles (`key`, name, description, builtin, created_at, updated
 VALUES ('admin', '系统管理员', '可管理用户、角色与系统设置', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP());
 INSERT IGNORE INTO roles (`key`, name, description, builtin, created_at, updated_at)
 VALUES ('user',  '普通用户',   '可使用自己的令牌与文件', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP());
+
+-- 邮件服务表结构（MySQL 方言）：邮件本体、收件关联、附件与自定义文件夹。
+-- 约定：时间戳统一存 unix 秒（BIGINT），布尔存 0/1（TINYINT）。
+--
+-- 注意：MySQL 5.7 只解析 CHECK 约束、**不执行**：
+--   direction / status 的取值范围在 MySQL 上没有数据库层保证，
+--   写这两列的代码路径要自己校验。
+--
+-- 注意：MySQL 不支持 CREATE INDEX IF NOT EXISTS，索引一律写在建表语句里
+--   （CREATE TABLE IF NOT EXISTS 保证了整体幂等）。
+--
+-- 注意：TEXT 列不能带 DEFAULT（见 0001_init.sql 的说明），
+--   因此正文、地址、主题、文件名等长文本列用 TEXT NOT NULL 且写入时总是显式给值；
+--   只有确定短的列（folder、name、message_id、content_type）才用 VARCHAR(191)。
+
+-- 邮件本体：正文留表里，附件走文件存储服务（mail_attachments 只存文件引用）。
+CREATE TABLE IF NOT EXISTS mail_messages (
+  id             BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '邮件 ID',
+  direction      INT          NOT NULL COMMENT '0 = 收信，1 = 发信' CHECK(direction IN (0,1)),
+  subject        TEXT         NOT NULL COMMENT '主题（已消毒）',
+  from_name      TEXT         NOT NULL COMMENT '发件人显示名',
+  from_address   TEXT         NOT NULL COMMENT '发件人地址',
+  reply_to       TEXT         NOT NULL COMMENT '回复地址',
+  to_address     TEXT         NOT NULL COMMENT '收件人（JSON 数组）',
+  cc_address     TEXT         NOT NULL COMMENT '抄送（JSON 数组）',
+  bcc_address    TEXT         NOT NULL COMMENT '密送（JSON 数组）',
+  text_body      TEXT         NOT NULL COMMENT '纯文本正文',
+  html_body      TEXT         NOT NULL COMMENT 'HTML 正文（已消毒）',
+  size_bytes     BIGINT       NOT NULL DEFAULT 0 COMMENT '原始报文大小（字节）',
+  message_id     VARCHAR(191) NOT NULL DEFAULT '' COMMENT 'RFC 5322 Message-ID',
+  spf_pass       TINYINT      NOT NULL DEFAULT 0 COMMENT 'SPF 校验结果' CHECK(spf_pass IN (0,1)),
+  dkim_pass      TINYINT      NOT NULL DEFAULT 0 COMMENT 'DKIM 校验结果' CHECK(dkim_pass IN (0,1)),
+  delivery_error TEXT         NOT NULL COMMENT '外发失败原因；空串 = 没有失败',
+  received_at    BIGINT       NOT NULL DEFAULT 0 COMMENT '收信时间（unix 秒）',
+  sent_at        BIGINT       NOT NULL DEFAULT 0 COMMENT '发信时间（unix 秒）',
+  recalled_at    BIGINT       NOT NULL DEFAULT 0 COMMENT '撤回时间（unix 秒），0 = 未撤回',
+  created_at     BIGINT       NOT NULL COMMENT '建档时间（unix 秒）',
+  updated_at     BIGINT       NOT NULL COMMENT '更新时间（unix 秒）',
+  created_by     BIGINT       NULL COMMENT '创建者用户 ID；NULL = 无操作者',
+  updated_by     BIGINT       NULL COMMENT '最后修改者用户 ID；NULL = 无操作者',
+  KEY idx_mail_messages_created_at (created_at),
+  CONSTRAINT fk_mail_messages_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_mail_messages_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='邮件本体：正文留表里，附件走文件存储服务';
+
+-- 收件关联：一封邮件对多个收件人各一行。
+-- folder 是 inbox / sent / deleted / junk，或自定义文件夹 ID 的十进制字符串；
+-- status 是 0 正常、1 已删除、2 垃圾。
+CREATE TABLE IF NOT EXISTS mail_message_recipients (
+  id         BIGINT      NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '关联 ID',
+  message_id BIGINT      NOT NULL COMMENT '邮件 ID',
+  user_id    BIGINT      NOT NULL COMMENT '收件人（平台用户 ID）',
+  folder     VARCHAR(191) NOT NULL DEFAULT 'inbox' COMMENT '所在文件夹：inbox / sent / deleted / junk 或自定义文件夹 ID',
+  is_read    TINYINT     NOT NULL DEFAULT 0 COMMENT '已读' CHECK(is_read IN (0,1)),
+  status     INT         NOT NULL DEFAULT 0 COMMENT '状态：0 正常，1 已删除，2 垃圾' CHECK(status IN (0,1,2)),
+  created_at BIGINT      NOT NULL COMMENT '关联创建时间（unix 秒）',
+  UNIQUE KEY uk_mail_message_recipients (message_id, user_id),
+  KEY idx_mail_message_recipients_user_folder (user_id, folder),
+  CONSTRAINT fk_mail_message_recipients_message FOREIGN KEY (message_id) REFERENCES mail_messages(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mail_message_recipients_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收件关联：一封邮件对多个收件人各一行';
+
+-- 附件：只存文件存储服务里的文件引用，字节不在邮件库里。
+CREATE TABLE IF NOT EXISTS mail_attachments (
+  id           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '附件 ID',
+  message_id   BIGINT       NOT NULL COMMENT '所属邮件 ID',
+  file_id      BIGINT       NOT NULL COMMENT '文件存储服务里的文件 ID',
+  filename     TEXT         NOT NULL COMMENT '原始文件名',
+  content_type VARCHAR(191) NOT NULL DEFAULT '' COMMENT 'MIME 类型',
+  size_bytes   BIGINT       NOT NULL DEFAULT 0 COMMENT '大小（字节）',
+  created_at   BIGINT       NOT NULL COMMENT '创建时间（unix 秒）',
+  KEY idx_mail_attachments_message (message_id),
+  CONSTRAINT fk_mail_attachments_message FOREIGN KEY (message_id) REFERENCES mail_messages(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mail_attachments_file FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='附件：只存文件存储服务里的文件引用';
+
+-- 自定义文件夹：系统文件夹不用这张表，删掉文件夹不影响邮件本身。
+CREATE TABLE IF NOT EXISTS mail_folders (
+  id         BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '文件夹 ID',
+  user_id    BIGINT       NOT NULL COMMENT '归属用户 ID',
+  name       TEXT         NOT NULL COMMENT '文件夹名',
+  parent_id  BIGINT       NOT NULL DEFAULT 0 COMMENT '父文件夹 ID；0 = 顶层',
+  created_at BIGINT       NOT NULL COMMENT '创建时间（unix 秒）',
+  updated_at BIGINT       NOT NULL COMMENT '更新时间（unix 秒）',
+  KEY idx_mail_folders_user (user_id),
+  CONSTRAINT fk_mail_folders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户的自定义邮件文件夹';
+
+-- 收信规则表结构（MySQL 方言）。
+-- 条件 / 动作存 JSON 文本：TEXT 列不能带 DEFAULT，写入时总是显式给值。
+-- 转发失败统计三列由转发动作在运行时写入，成功转发一次即清零。
+
+CREATE TABLE IF NOT EXISTS mail_rules (
+  id         BIGINT  NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '规则 ID',
+  user_id    BIGINT  NOT NULL COMMENT '归属用户 ID',
+  name       TEXT    NOT NULL COMMENT '规则名',
+  priority   INT     NOT NULL DEFAULT 0 COMMENT '数值大者先执行',
+  enabled    TINYINT NOT NULL DEFAULT 1 COMMENT '是否启用' CHECK(enabled IN (0,1)),
+  conditions TEXT    NOT NULL COMMENT '条件 JSON 数组',
+  actions    TEXT    NOT NULL COMMENT '动作 JSON 数组',
+  forward_fail_count    BIGINT NOT NULL DEFAULT 0 COMMENT '转发失败次数，成功转发一次即清零',
+  forward_last_error    TEXT   NOT NULL COMMENT '最近一次转发失败原因；写入时总是显式给值',
+  forward_last_error_at BIGINT NOT NULL DEFAULT 0 COMMENT '最近一次转发失败时间（unix 秒）',
+  created_at BIGINT  NOT NULL COMMENT '创建时间（unix 秒）',
+  updated_at BIGINT  NOT NULL COMMENT '更新时间（unix 秒）',
+  KEY idx_mail_rules_user (user_id),
+  CONSTRAINT fk_mail_rules_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收信规则：邮件落库时按 priority 降序、id 升序同步执行';
+
+-- 拒收规则表结构（MySQL 方言）：管理员维护的实例级全局规则。
+-- value 用 VARCHAR(255)：要进唯一索引，TEXT 列不能直接建索引。
+
+CREATE TABLE IF NOT EXISTS mail_reject_rules (
+  id         BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '规则 ID',
+  kind       VARCHAR(16)  NOT NULL COMMENT '规则类型：domain / email / ip',
+  value      VARCHAR(255) NOT NULL COMMENT '取值：域名 / 邮箱 / IP / CIDR',
+  note       TEXT         NOT NULL COMMENT '备注',
+  enabled    TINYINT      NOT NULL DEFAULT 1 COMMENT '是否启用' CHECK(enabled IN (0,1)),
+  created_by BIGINT       NOT NULL COMMENT '操作者用户 ID',
+  created_at BIGINT       NOT NULL COMMENT '创建时间（unix 秒）',
+  updated_at BIGINT       NOT NULL COMMENT '更新时间（unix 秒）',
+  UNIQUE KEY uk_mail_reject_rules_kind_value (kind, value),
+  CONSTRAINT fk_mail_reject_rules_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='拒收规则：命中即在 SMTP 收信阶段拒收该邮件';
+
+-- 个人拒收规则表结构（MySQL 方言）。
+-- value 用 VARCHAR(255)：要进唯一索引，TEXT 列不能直接建索引。
+
+CREATE TABLE IF NOT EXISTS mail_user_reject_rules (
+  id         BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '规则 ID',
+  user_id    BIGINT       NOT NULL COMMENT '归属用户 ID',
+  kind       VARCHAR(16)  NOT NULL COMMENT '规则类型：domain / email / ip',
+  value      VARCHAR(255) NOT NULL COMMENT '取值：域名 / 邮箱 / IP / CIDR',
+  note       TEXT         NOT NULL COMMENT '备注',
+  enabled    TINYINT      NOT NULL DEFAULT 1 COMMENT '是否启用' CHECK(enabled IN (0,1)),
+  created_at BIGINT       NOT NULL COMMENT '创建时间（unix 秒）',
+  updated_at BIGINT       NOT NULL COMMENT '更新时间（unix 秒）',
+  UNIQUE KEY uk_mail_user_reject_rules_user_kind_value (user_id, kind, value),
+  CONSTRAINT fk_mail_user_reject_rules_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='个人拒收规则：命中只在 RCPT 阶段拒收该用户这一个收件人';
+
+CREATE TABLE IF NOT EXISTS mail_user_settings (
+  user_id         BIGINT  NOT NULL PRIMARY KEY COMMENT '归属用户 ID（同时是主键）',
+  keep_sent_copy  TINYINT NOT NULL DEFAULT 1 COMMENT '是否保留发件副本' CHECK(keep_sent_copy IN (0,1)),
+  updated_at      BIGINT  NOT NULL COMMENT '更新时间（unix 秒）',
+  CONSTRAINT fk_mail_user_settings_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户邮件设置：与 users 一对一，无行 = 各项取默认值';

@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // MaxSiteIconBytes 是站点图标上限（256 KiB），常量而非设置项：放开等于开放写盘。
@@ -122,10 +122,13 @@ func (s *SiteIconService) Upload(ctx context.Context, r io.Reader, size int64, a
 	}
 	if err := s.db.PutSiteIcon(ctx, f.ID, &actorID); err != nil {
 		// 引用没改成，新文件就成了没人指向的垃圾：删掉它，不留半截状态。
-		if derr := s.files.Delete(ctx, f.ID, &domain.User{ID: actorID}); derr != nil {
-			s.logger.Error("换站点图标失败后删除新上传的文件失败", "file_id", f.ID, "err", derr)
-			return nil, errors.Join(fmt.Errorf("写站点图标引用: %w", err),
-				fmt.Errorf("清理新上传的文件 %d: %w", f.ID, derr))
+		// 复用的文件行就是当前图标本身，删了会留下指向已删文件的引用，只在确实是新传的文件时才清理。
+		if oldFileID != f.ID {
+			if derr := s.files.Delete(ctx, f.ID, &domain.User{ID: actorID}); derr != nil {
+				s.logger.Error("换站点图标失败后删除新上传的文件失败", "file_id", f.ID, "err", derr)
+				return nil, errors.Join(fmt.Errorf("写站点图标引用: %w", err),
+					fmt.Errorf("清理新上传的文件 %d: %w", f.ID, derr))
+			}
 		}
 		return nil, fmt.Errorf("写站点图标引用: %w", err)
 	}

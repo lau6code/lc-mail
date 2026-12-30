@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { errorMessageFrom } from '@/api/errorMessages'
+import { waitUntilReady } from '@/api/health'
 import { buildEnvelope, fetchPasswordTransport } from '@/api/passwordTransport'
 import * as setupApi from '@/api/setup'
 import {
@@ -20,6 +21,7 @@ import SetupCacheStep from '@/components/setup/SetupCacheStep.vue'
 import SetupDatabaseStep from '@/components/setup/SetupDatabaseStep.vue'
 import SetupLdapStep from '@/components/setup/SetupLdapStep.vue'
 import SetupMailStep from '@/components/setup/SetupMailStep.vue'
+import SetupMailServerStep from '@/components/setup/SetupMailServerStep.vue'
 import SetupStorageStep from '@/components/setup/SetupStorageStep.vue'
 import SetupTokenCard from '@/components/setup/SetupTokenCard.vue'
 import {
@@ -30,7 +32,12 @@ import {
 import { useSetupProbes } from '@/composables/useSetupProbes'
 import { SETUP_STEPS, useSetupWizard, type SetupStep } from '@/composables/useSetupWizard'
 import { useSetupStore } from '@/stores/setup'
+import type { MailServerCertificateInfo } from '@/types'
 import { copyText } from '@/utils/clipboard'
+
+/** 实例在提交响应发出 0.5 秒后发退出信号、随即停收新连接；先等过这个窗口再探测，
+ * 免得把「还没退场的旧进程」当成已恢复。 */
+const restartProbeStartDelayMs = 3000
 
 const { t } = useI18n()
 const router = useRouter()
@@ -52,6 +59,10 @@ const statusError = ref('')
 
 const submitting = ref(false)
 const submitError = ref('')
+/** 提交成功、实例重启中；期间锁定界面并轮询探活接口。 */
+const waitingRestart = ref(false)
+/** 重启后探测超时未恢复的原因；出现时提供重试入口。 */
+const restartError = ref('')
 
 const probeResults = reactive<Partial<Record<SetupStep, { ok: boolean; blocking: boolean; message: string }>>>(
   {},
@@ -67,6 +78,7 @@ const cacheFormRef = ref<SetupStepFormHandle>()
 const storageFormRef = ref<SetupStepFormHandle>()
 const ldapFormRef = ref<SetupStepFormHandle>()
 const mailFormRef = ref<SetupStepFormHandle>()
+const mailServerFormRef = ref<SetupStepFormHandle>()
 const adminFormRef = ref<SetupStepFormHandle>()
 
 const formRefs = computed<Record<SetupStep, SetupStepFormHandle | undefined>>(() => ({
@@ -75,11 +87,15 @@ const formRefs = computed<Record<SetupStep, SetupStepFormHandle | undefined>>(()
   storage: storageFormRef.value,
   ldap: ldapFormRef.value,
   mail: mailFormRef.value,
+  mail_server: mailServerFormRef.value,
   admin: adminFormRef.value,
 }))
 
 const ldapEnabled = computed(() => form.ldap.enabled)
 const mailEnabled = computed(() => form.mail.enabled)
+
+/** 已落盘的证书信息；签发成功后由步骤组件回传，用于显示到期时间。 */
+const mailServerCertificate = ref<MailServerCertificateInfo | null>(null)
 
 onMounted(async () => {
   try {
@@ -170,6 +186,46 @@ async function prefillFromServer() {
   } catch (err) {
     console.warn('[setup] 读取生效的邮件服务配置失败', err)
     warnings.push(t('setup.prefill.mailFailed'))
+  }
+
+  try {
+    const info = await setupApi.setupMailServer(token.value)
+    const server = form.mail_server
+    if (info.domains.length > 0 && !pinned('mail_server.domains')) {
+      server.domains = [...info.domains]
+    }
+    if (!pinned('mail_server.smtp_port')) server.smtp_port = info.smtp_port
+    if (!pinned('mail_server.max_message_bytes')) server.max_message_bytes = info.max_message_bytes
+    if (!pinned('mail_server.max_recipients')) server.max_recipients = info.max_recipients
+    if (!pinned('mail_server.spam_filter_level')) server.spam_filter_level = info.spam_filter_level
+    if (!pinned('mail_server.submission_port')) server.submission_port = info.submission_port
+    if (!pinned('mail_server.smtps_port')) server.smtps_port = info.smtps_port
+    if (!pinned('mail_server.imap_port')) server.imap_port = info.imap_port
+    if (!pinned('mail_server.pop3_port')) server.pop3_port = info.pop3_port
+    if (!pinned('mail_server.pop3s_port')) server.pop3s_port = info.pop3s_port
+    if (info.outbound_mode && !pinned('mail_server.outbound_mode')) {
+      server.outbound_mode = info.outbound_mode
+    }
+    if (info.relay_host && !pinned('mail_server.relay_host')) server.relay_host = info.relay_host
+    if (info.relay_port > 0 && !pinned('mail_server.relay_port')) server.relay_port = info.relay_port
+    if (info.relay_username && !pinned('mail_server.relay_username')) {
+      server.relay_username = info.relay_username
+    }
+    if (info.relay_security && !pinned('mail_server.relay_security')) {
+      server.relay_security = info.relay_security
+    }
+    if (!pinned('mail_server.plaintext_fallback')) {
+      server.plaintext_fallback = info.plaintext_fallback
+    }
+    if (info.dkim_selector && !pinned('mail_server.dkim_selector')) {
+      server.dkim_selector = info.dkim_selector
+    }
+    if (info.tls_cert && !pinned('mail_server.tls_cert')) server.tls_cert = info.tls_cert
+    if (info.tls_key && !pinned('mail_server.tls_key')) server.tls_key = info.tls_key
+    mailServerCertificate.value = info.certificate ?? null
+  } catch (err) {
+    console.warn('[setup] 读取生效的邮件服务域配置失败', err)
+    warnings.push(t('setup.prefill.mailServerFailed'))
   }
 
   for (const w of warnings) {
@@ -310,6 +366,8 @@ const canAdvance = computed(() => {
   if (step.value === 'admin') return true
   if (step.value === 'ldap' && !form.ldap.enabled) return true
   if (step.value === 'mail' && !form.mail.enabled) return true
+  // 邮件服务域没有连通性测试端点：收信端口在配置生效后才监听，向导期没有可测的东西。
+  if (step.value === 'mail_server') return true
   const res = probeResults[step.value]
   if (!res) return false
   if (!res.blocking) return true
@@ -378,6 +436,11 @@ async function onSubmit() {
           { path: 'smtp_password', label: SETUP_BIND_LABELS.mailPassword },
         ])
       : undefined
+    // 邮件服务域是必填段：实例本身就是邮件服务，这一段必须提交。
+    const mailServer = await withSetupSecrets(form.mail_server, [
+      { path: 'relay_password', label: SETUP_BIND_LABELS.mailServerRelayPassword },
+      { path: 'dkim_private_key', label: SETUP_BIND_LABELS.mailServerDkimPrivateKey },
+    ])
 
     const payload: setupApi.SetupRequest = {
       bootstrap_token: token.value,
@@ -402,6 +465,7 @@ async function onSubmit() {
           }
         : { enabled: false },
       mail,
+      mail_server: mailServer,
     }
 
     const result = await setupApi.submitSetup(payload)
@@ -410,11 +474,14 @@ async function onSubmit() {
     if (result.ignored_env_pinned.length > 0) {
       const names = result.ignored_env_pinned.map((i) => `${i.key}（${i.env_var}）`).join('、')
       ElMessage.warning(t('setup.ignoredEnvPinned', { names }))
-    } else {
-      ElMessage.success(t('setup.submitted'))
     }
+    ElMessage.success(t('setup.submitted'))
     // 立刻标成已初始化，否则路由守卫会把用户送回向导。
     setup.markInitialized()
+    if (result.restarting) {
+      await waitForRestartThenGoLogin()
+      return
+    }
     await router.replace('/login')
   } catch (err) {
     console.warn('[setup] 提交初始化失败', err)
@@ -423,6 +490,23 @@ async function onSubmit() {
   } finally {
     submitting.value = false
   }
+}
+
+/** 等实例重启回来再整页跳转登录页：/readyz 回 200 即数据库与缓存已按新配置就绪。
+ * 整页跳转而非站内导航，是为了把重启前的页面状态（引导令牌、传输密钥）一并丢掉。 */
+async function waitForRestartThenGoLogin() {
+  waitingRestart.value = true
+  restartError.value = ''
+  await new Promise((resolve) => setTimeout(resolve, restartProbeStartDelayMs))
+  try {
+    await waitUntilReady()
+  } catch (err) {
+    console.warn('[setup] 探测实例重启恢复失败', err)
+    waitingRestart.value = false
+    restartError.value = t('setup.restartTimeout')
+    return
+  }
+  window.location.replace(router.resolve({ name: 'login' }).href)
 }
 
 function pinned(key: string): boolean {
@@ -544,6 +628,16 @@ watch(
 
     <SetupMailStep v-show="step === 'mail'" ref="mailFormRef" v-model="form.mail" :pinned="pinned" />
 
+    <SetupMailServerStep
+      v-show="step === 'mail_server'"
+      ref="mailServerFormRef"
+      v-model="form.mail_server"
+      :pinned="pinned"
+      :token="token"
+      :certificate="mailServerCertificate"
+      @certificate="mailServerCertificate = $event"
+    />
+
     <SetupAdminStep
       v-show="step === 'admin'"
       ref="adminFormRef"
@@ -561,16 +655,37 @@ watch(
       show-icon
     />
 
+    <el-alert
+      v-if="waitingRestart"
+      class="setup__alert"
+      type="success"
+      :title="t('setup.restarting')"
+      :closable="false"
+      show-icon
+    />
+
+    <div v-if="restartError" class="setup__status-error">
+      <el-alert
+        class="setup__alert"
+        type="error"
+        :title="restartError"
+        :closable="false"
+        show-icon
+      />
+      <IconButton :label="t('setup.retry')" :icon="Refresh" @click="waitForRestartThenGoLogin" />
+    </div>
+
     <div class="setup__actions">
       <IconButton
         :label="t('setup.prev')"
         :icon="ArrowLeft"
-        :disabled="stepIndex === 0"
+        :disabled="stepIndex === 0 || waitingRestart"
         @click="onPrev"
       />
       <ElButton
         v-if="
           step !== 'admin' &&
+          step !== 'mail_server' &&
           !(step === 'ldap' && !ldapEnabled) &&
           !(step === 'mail' && !mailEnabled)
         "
@@ -582,7 +697,14 @@ watch(
       <el-button v-if="step !== 'admin'" type="primary" :icon="Right" :disabled="!canAdvance" @click="onNext">
         {{ t('setup.next') }}
       </el-button>
-      <el-button v-else type="primary" :icon="Check" :loading="submitting" @click="onSubmit">
+      <el-button
+        v-else
+        type="primary"
+        :icon="Check"
+        :loading="submitting"
+        :disabled="setup.initialized === true"
+        @click="onSubmit"
+      >
         {{ t('setup.submit') }}
       </el-button>
     </div>
@@ -598,6 +720,8 @@ watch(
   max-width: 760px;
   margin: 0 auto;
   padding: 24px 16px 64px;
+  /* 以向导列宽而非视口宽判断是否窄屏：内容区宽度才是溢出的真正参照。 */
+  container-type: inline-size;
 }
 
 .setup__title {
@@ -653,5 +777,40 @@ watch(
   margin-top: 8px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+/* 窄屏下单选组与数字输入框不得撑破卡片内容区：允许换行、收缩。 */
+.setup :deep(.el-radio-group) {
+  flex-wrap: wrap;
+}
+
+.setup :deep(.el-input-number) {
+  max-width: 100%;
+}
+</style>
+
+<!-- Vue 的 scoped 编译会丢弃 @container 块，窄列响应规则只能放非 scoped 样式；选择器已限定 .setup 子树。 -->
+<style>
+@container (max-width: 560px) {
+  .setup .el-form-item {
+    flex-wrap: wrap;
+  }
+
+  .setup .el-form-item__label {
+    /* 用 flex-basis 整行占满把内容挤到下一行；只改 width 会和内容同行互挤 */
+    flex: 0 0 100%;
+    text-align: left;
+    justify-content: flex-start;
+  }
+
+  .setup .el-form-item__content {
+    /* 无标签项的 content 带内联 margin-left（label 宽度），窄列下要清掉才能整行 */
+    flex: 1 1 100%;
+    margin-left: 0 !important;
+  }
+
+  .setup .el-form-item__label:empty {
+    display: none;
+  }
 }
 </style>

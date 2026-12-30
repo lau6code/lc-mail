@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 const cleanupInterval = 6 * time.Hour

@@ -8,9 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 type HTTPError struct {
@@ -40,6 +40,8 @@ const (
 	ErrCodeNotFound = "not_found"
 
 	ErrCodeInvalidRequest = "invalid_request"
+	// ErrCodeSetupMailServerCertificateMissing 是向导阶段缺证书的专用码：界面要给出可执行的下一步。
+	ErrCodeSetupMailServerCertificateMissing = "setup_mail_server_certificate_missing"
 
 	// 认证后端不可达也用它，不能回 401——否则用户以为口令错了反复重试。
 	ErrCodeServiceUnavailable = "service_unavailable"
@@ -218,6 +220,44 @@ const (
 	ErrCodeSiteIconTooLarge = "site_icon_too_large"
 
 	ErrCodeSiteIconInvalidType = "site_icon_invalid_type"
+
+	// 邮件不存在，或不是本人的邮件。
+	ErrCodeMailMessageNotFound = "mail_message_not_found"
+	// ErrCodeMailBatchInvalid 是批量操作入参不合法的错误码。
+	ErrCodeMailBatchInvalid = "mail_batch_invalid"
+
+	// 目标文件夹不存在。
+	ErrCodeMailFolderNotFound = "mail_folder_not_found"
+
+	// 文件夹取值非法（不是系统文件夹，也不是数字形式的文件夹 ID）。
+	ErrCodeMailFolderInvalid = "mail_folder_invalid"
+
+	// 收信规则不存在，或不属于当前用户。
+	ErrCodeMailRuleNotFound = "mail_rule_not_found"
+
+	// 规则内容非法。
+	ErrCodeMailRuleInvalid = "mail_rule_invalid"
+
+	// 拒收规则不存在。
+	ErrCodeMailRejectRuleNotFound = "mail_reject_rule_not_found"
+
+	// 拒收规则内容非法。
+	ErrCodeMailRejectRuleInvalid = "mail_reject_rule_invalid"
+
+	// 邮件服务配置不完整。
+	ErrCodeMailServerMisconfigured = "mail_server_misconfigured"
+
+	// 邮件投递失败。
+	ErrCodeMailDeliveryFailed = "mail_delivery_failed"
+
+	// 发件人不可用：实例没有配置收信域名，拼不出站内邮箱地址。
+	ErrCodeMailFromUnusable = "mail_from_unusable"
+
+	// 附件文件不存在，或不是当前用户上传的。
+	ErrCodeMailAttachmentNotFound = "mail_attachment_not_found"
+
+	// 这封信撤不回来：不是发出去的信，或收件人都在站外。
+	ErrCodeMailRecallNotPossible = "mail_recall_not_possible"
 )
 
 // ErrUserServiceUnavailable 用 503 区分服务未接线与用户不存在（404）。
@@ -317,7 +357,8 @@ var errorResponses = []errorResponse{
 	{faults.ErrInvalidCredentials, http.StatusUnauthorized, ErrCodeInvalidCredentials, "用户名或密码错误", false},
 	// 503 而非 401：目录不可达是服务端故障，回 401 会让用户反复重试密码。
 	{faults.ErrAuthUnavailable, http.StatusServiceUnavailable, ErrCodeServiceUnavailable, "认证服务暂时不可用", false},
-	{faults.ErrOldPasswordMismatch, http.StatusUnauthorized, ErrCodeOldPasswordMismatch, "旧口令不正确", false},
+	// 旧口令不对是业务校验失败，回 400：401 会被前端当成会话失效并把用户踢回登录页。
+	{faults.ErrOldPasswordMismatch, http.StatusBadRequest, ErrCodeOldPasswordMismatch, "旧口令不正确", false},
 	{faults.ErrPasswordNotLocal, http.StatusConflict, ErrCodePasswordNotLocal, "该账号的口令由目录管理，不能在本地修改", false},
 	{faults.ErrEmptyPassword, http.StatusBadRequest, ErrCodePasswordEmpty, "新口令不能为空", false},
 	{faults.ErrPasswordNotCompliant, http.StatusBadRequest, ErrCodePasswordNotCompliant, "新口令长度不合规（须为 8..72 字节）", false},
@@ -368,6 +409,8 @@ var errorResponses = []errorResponse{
 		"重置邮件发送失败", false},
 	{faults.ErrPasswordResetUnavailable, http.StatusServiceUnavailable, ErrCodeServiceUnavailable,
 		"口令重置服务暂时不可用", false},
+	{faults.ErrSetupMailServerCertificateMissing, http.StatusBadRequest,
+		ErrCodeSetupMailServerCertificateMissing, "IMAP 端口需要证书", false},
 	{faults.ErrInvalidUserInput, http.StatusBadRequest, ErrCodeInvalidRequest, "用户参数不合法", false},
 	{faults.ErrFileNotFound, http.StatusNotFound, ErrCodeFileNotFound, "文件不存在", false},
 	{faults.ErrFileForbidden, http.StatusForbidden, ErrCodeFileForbidden, "无权操作该文件", false},
@@ -382,6 +425,23 @@ var errorResponses = []errorResponse{
 	{faults.ErrBadBootstrapTokenFormat, http.StatusBadRequest, ErrCodeInvalidBootstrapToken, "引导令牌格式非法", false},
 	{faults.ErrSetupConfigReloadFailed, http.StatusInternalServerError, ErrCodeInternal,
 		"初始化已提交，但运行期配置重建失败，需要重启实例", false},
+	// 邮件相关错误要排在 store.ErrNotFound 前面：邮件不存在要回 mail_message_not_found，
+	// 不能被通用的 404 盖掉。
+	{faults.ErrMailMessageNotFound, http.StatusNotFound, ErrCodeMailMessageNotFound, "邮件不存在", false},
+	{faults.ErrMailBatchInvalid, http.StatusBadRequest, ErrCodeMailBatchInvalid, "批量操作参数不合法", false},
+	{faults.ErrMailFolderNotFound, http.StatusNotFound, ErrCodeMailFolderNotFound, "文件夹不存在", false},
+	{faults.ErrMailFolderInvalid, http.StatusBadRequest, ErrCodeMailFolderInvalid, "文件夹名非法", false},
+	{faults.ErrMailRuleNotFound, http.StatusNotFound, ErrCodeMailRuleNotFound, "规则不存在", false},
+	{faults.ErrMailRuleInvalid, http.StatusBadRequest, ErrCodeMailRuleInvalid, "规则内容不合法", false},
+	{faults.ErrMailRejectRuleNotFound, http.StatusNotFound, ErrCodeMailRejectRuleNotFound, "拒收规则不存在", false},
+	{faults.ErrMailRejectRuleInvalid, http.StatusBadRequest, ErrCodeMailRejectRuleInvalid, "拒收规则不合法", false},
+	{faults.ErrMailServerMisconfigured, http.StatusConflict, ErrCodeMailServerMisconfigured,
+		"邮件服务配置不完整", false},
+	{faults.ErrMailDeliveryFailed, http.StatusBadGateway, ErrCodeMailDeliveryFailed, "邮件投递失败", false},
+	{faults.ErrMailFromUnusable, http.StatusConflict, ErrCodeMailFromUnusable,
+		"发件人地址不可用：实例没有配置收信域名", false},
+	{faults.ErrMailAttachmentNotFound, http.StatusNotFound, ErrCodeMailAttachmentNotFound,
+		"附件文件不存在", false},
 	{store.ErrInvalidValue, http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数不合法", false},
 	{store.ErrNotFound, http.StatusNotFound, ErrCodeNotFound, "资源不存在", false},
 }

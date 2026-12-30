@@ -3,6 +3,7 @@
  * vue-i18n 缺键时会静默渲染键名本身，必须提前拦住。
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -143,6 +144,21 @@ for (const [key, text] of base) {
   }
 }
 
+
+// vue-i18n 把 @ 当成「链接消息」语法：文案里的裸 @ 必须写成 {'@'}，
+// 否则界面在渲染这条文案时才报编译错误。这里把每条文案都编译一遍，把问题挡在构建前。
+const webRequire = createRequire(join(root, 'apps/web/package.json'))
+const { createI18n } = webRequire('vue-i18n')
+for (const lang of LANGUAGES) {
+  const i18n = createI18n({ legacy: false, locale: lang, messages: { [lang]: trees.get(lang) } })
+  for (const [key, text] of flat.get(lang)) {
+    try {
+      i18n.global.t(key)
+    } catch (err) {
+      fail(`${lang}.ts 的 ${key} 编译失败：${err.message}（文案：${text}）`)
+    }
+  }
+}
 
 if (problems.length > 0) {
   for (const p of problems) console.error(`✗ ${p}`)

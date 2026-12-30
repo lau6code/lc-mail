@@ -11,7 +11,7 @@ export const localeLabels: Record<Locale, string> = {
   en: 'English',
 }
 
-const STORAGE_KEY = 'lc-base.locale'
+const STORAGE_KEY = 'lc-mail.locale'
 
 /** 读取记住的语言；localStorage 异常时退回默认语言并打 warn（有意降级）。 */
 export function currentLocale(): Locale {

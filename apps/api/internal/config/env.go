@@ -11,7 +11,14 @@ import (
 // 未知的 LC_ 变量会让启动失败，避免写错的变量名被静默忽略。
 const envPrefix = "LC_"
 
+// liveEnvPrefix 是实库验证专用变量的前缀：只有 go test 读，运行时既不读也不拦。
+const liveEnvPrefix = "LC_LIVE_"
+
 const dataDirEnvVar = "LC_DATA_DIR"
+
+// acmeCAURLEnvVar 指向证书签发机构的目录地址；留空用默认的 Let's Encrypt 生产环境。
+// 它不覆盖任何配置项，只影响证书签发时找哪家机构。
+const acmeCAURLEnvVar = "LC_ACME_CA_URL"
 
 type envOverride struct {
 	Var  string
@@ -98,6 +105,29 @@ var envOverrides = []envOverride{
 	{Var: "LC_MAIL_SMTP_PASSWORD", Path: []string{"mail", "smtp_password"}},
 	{Var: "LC_MAIL_SMTP_SECURITY", Path: []string{"mail", "smtp_security"}},
 	{Var: "LC_MAIL_FROM_ADDRESS", Path: []string{"mail", "from_address"}},
+	{Var: "LC_MAIL_SERVER_DOMAINS", Path: []string{"mail_server", "domains"}},
+	{Var: "LC_MAIL_SERVER_SMTP_PORT", Path: []string{"mail_server", "smtp_port"}},
+	{Var: "LC_MAIL_SERVER_MAX_MESSAGE_BYTES", Path: []string{"mail_server", "max_message_bytes"}},
+	{Var: "LC_MAIL_SERVER_MAX_RECIPIENTS", Path: []string{"mail_server", "max_recipients"}},
+	{Var: "LC_MAIL_SERVER_SPAM_FILTER_LEVEL", Path: []string{"mail_server", "spam_filter_level"}},
+	{Var: "LC_MAIL_SERVER_AD_KEYWORDS", Path: []string{"mail_server", "ad_keywords"}},
+	{Var: "LC_MAIL_SERVER_SUBMISSION_PORT", Path: []string{"mail_server", "submission_port"}},
+	{Var: "LC_MAIL_SERVER_SMTPS_PORT", Path: []string{"mail_server", "smtps_port"}},
+	{Var: "LC_MAIL_SERVER_IMAP_PORT", Path: []string{"mail_server", "imap_port"}},
+	{Var: "LC_MAIL_SERVER_CERTIFICATE_MODE", Path: []string{"mail_server", "certificate_mode"}},
+	{Var: "LC_MAIL_SERVER_POP3_PORT", Path: []string{"mail_server", "pop3_port"}},
+	{Var: "LC_MAIL_SERVER_POP3S_PORT", Path: []string{"mail_server", "pop3s_port"}},
+	{Var: "LC_MAIL_SERVER_OUTBOUND_MODE", Path: []string{"mail_server", "outbound_mode"}},
+	{Var: "LC_MAIL_SERVER_RELAY_HOST", Path: []string{"mail_server", "relay_host"}},
+	{Var: "LC_MAIL_SERVER_RELAY_PORT", Path: []string{"mail_server", "relay_port"}},
+	{Var: "LC_MAIL_SERVER_RELAY_USERNAME", Path: []string{"mail_server", "relay_username"}},
+	{Var: "LC_MAIL_SERVER_RELAY_PASSWORD", Path: []string{"mail_server", "relay_password"}},
+	{Var: "LC_MAIL_SERVER_RELAY_SECURITY", Path: []string{"mail_server", "relay_security"}},
+	{Var: "LC_MAIL_SERVER_PLAINTEXT_FALLBACK", Path: []string{"mail_server", "plaintext_fallback"}},
+	{Var: "LC_MAIL_SERVER_DKIM_SELECTOR", Path: []string{"mail_server", "dkim_selector"}},
+	{Var: "LC_MAIL_SERVER_DKIM_PRIVATE_KEY", Path: []string{"mail_server", "dkim_private_key"}},
+	{Var: "LC_MAIL_SERVER_TLS_CERT", Path: []string{"mail_server", "tls_cert"}},
+	{Var: "LC_MAIL_SERVER_TLS_KEY", Path: []string{"mail_server", "tls_key"}},
 	{Var: "LC_OPS_METRICS_INTERVAL_SECONDS", Path: []string{"ops", "metrics_interval_seconds"}},
 	{Var: "LC_OPS_METRICS_RETENTION_DAYS", Path: []string{"ops", "metrics_retention_days"}},
 }
@@ -116,6 +146,7 @@ var knownEnvVars = func() map[string]struct{} {
 		m[o.Var] = struct{}{}
 	}
 	m[dataDirEnvVar] = struct{}{}
+	m[acmeCAURLEnvVar] = struct{}{}
 	return m
 }()
 
@@ -126,6 +157,9 @@ func unknownEnvVars() []string {
 		if !strings.HasPrefix(name, envPrefix) {
 			continue
 		}
+		if strings.HasPrefix(name, liveEnvPrefix) {
+			continue
+		}
 		if _, ok := knownEnvVars[name]; ok {
 			continue
 		}
@@ -133,6 +167,11 @@ func unknownEnvVars() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// ACMECAURL 返回证书签发机构的目录地址；空串表示用默认机构。
+func ACMECAURL() string {
+	return strings.TrimSpace(os.Getenv(acmeCAURLEnvVar))
 }
 
 func EnvVarFor(path []string) string {

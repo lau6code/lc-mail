@@ -21,7 +21,7 @@ func PasswordKeyPath(dataDir string) string {
 
 func FilesDir(dataDir string) string { return filepath.Join(dataDir, "files") }
 
-func SQLitePath(dataDir string) string { return filepath.Join(dataDir, "db", "lc-base.db") }
+func SQLitePath(dataDir string) string { return filepath.Join(dataDir, "db", "lc-mail.db") }
 
 // Load 按优先级合并配置：内置默认值 → YAML → 环境变量。
 func Load(dataDir string) (*Config, error) {

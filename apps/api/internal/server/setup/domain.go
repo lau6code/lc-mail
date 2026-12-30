@@ -3,7 +3,7 @@ package setup
 
 import (
 	"github.com/go-chi/chi/v5"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
 )
 
 type Handlers struct {
@@ -26,4 +26,5 @@ func (h *Handlers) RegisterPublic(r chi.Router) {
 	r.Get("/setup/database", h.handleSetupDatabase)
 	r.Get("/setup/storage", h.handleSetupStorage)
 	r.Get("/setup/mail", h.handleSetupMail)
+	h.RegisterMailServer(r)
 }

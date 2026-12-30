@@ -18,7 +18,9 @@ type Config struct {
 	Audit     AuditConfig     `yaml:"audit"`
 	TwoFactor TwoFactorConfig `yaml:"twofactor"`
 	Mail      MailConfig      `yaml:"mail"`
-	Ops       OpsConfig       `yaml:"ops"`
+	// MailServer 是邮件服务域（收信 + 邮箱）的配置，与 Mail（验证码发信通道）互不干扰。
+	MailServer MailServerConfig `yaml:"mail_server"`
+	Ops        OpsConfig        `yaml:"ops"`
 }
 
 type ServerConfig struct {
@@ -240,6 +242,122 @@ type MailConfig struct {
 	SMTPPassword string `yaml:"smtp_password"`
 	SMTPSecurity string `yaml:"smtp_security"`
 	FromAddress  string `yaml:"from_address"`
+}
+
+// MailServerConfig 是邮件服务域的参数：收信（端口、域名、限额）与外发（直投或中继、DKIM、提交端口）。
+type MailServerConfig struct {
+	// Domains 是收信域名列表；为空表示不收信。
+	Domains []string `yaml:"domains"`
+	// SMTPPort 是收信端口（明文 SMTP）。
+	SMTPPort int `yaml:"smtp_port"`
+	// MaxMessageBytes 是单封邮件大小上限（字节）。
+	MaxMessageBytes int `yaml:"max_message_bytes"`
+	// MaxRecipients 是单封邮件收件人数上限；0 表示不限制收件人数。
+	MaxRecipients int `yaml:"max_recipients"`
+	// SpamFilterLevel 决定未知收件人邮件的丢弃条件，见 settings 里的说明。
+	SpamFilterLevel int `yaml:"spam_filter_level"`
+	// AdKeywords 是广告邮件的判定关键词；标题或正文命中任一关键词即进广告箱。
+	AdKeywords []string `yaml:"ad_keywords"`
+	// SubmissionPort 是提交端口（已认证的发信客户端）；0 表示不监听。
+	SubmissionPort int `yaml:"submission_port"`
+	// SMTPSPort 是 SMTPS 提交端口（隐式 TLS，已认证的发信客户端）；0 表示不监听。
+	SMTPSPort int `yaml:"smtps_port"`
+	// OutboundMode 是外发方式：direct = MX 直投，relay = 经中继投递。
+	OutboundMode string `yaml:"outbound_mode"`
+	// RelayHost 是中继主机；OutboundMode=relay 时必填。
+	RelayHost string `yaml:"relay_host"`
+	// RelayPort 是中继端口。
+	RelayPort int `yaml:"relay_port"`
+	// RelayUsername 是中继账号；留空表示不认证。
+	RelayUsername string `yaml:"relay_username"`
+	// RelayPassword 是中继口令，密文落盘。
+	RelayPassword string `yaml:"relay_password"`
+	// RelaySecurity 是中继传输安全：none / starttls / tls。
+	RelaySecurity string `yaml:"relay_security"`
+	// CertificateMode 是证书的取得方式：空串 = 用户自己放证书（填 tls_cert 与 tls_key）；
+	// http = 自动签发并用 HTTP-01 挑战续签。
+	CertificateMode string `yaml:"certificate_mode"`
+	// PlaintextFallback 决定直投时是否允许明文回退（关掉后只走 STARTTLS 与隐式 TLS）。
+	PlaintextFallback bool `yaml:"plaintext_fallback"`
+	// DKIMSelector 是 DKIM 选择器；与私钥同时为空表示不签名。
+	DKIMSelector string `yaml:"dkim_selector"`
+	// DKIMPrivateKey 是 DKIM 私钥（PEM，PKCS#8），密文落盘。
+	DKIMPrivateKey string `yaml:"dkim_private_key"`
+	// TLSCert 是提交端口与 POP3 的 STARTTLS、IMAP 的隐式 TLS 用的证书文件路径；留空表示不提供 TLS。
+	TLSCert string `yaml:"tls_cert"`
+	// TLSKey 是证书对应的私钥文件路径。
+	TLSKey string `yaml:"tls_key"`
+	// IMAPPort 是 IMAP 端口（隐式 TLS）；0 表示不监听。
+	IMAPPort int `yaml:"imap_port"`
+	// POP3Port 是 POP3 端口；0 表示不监听。
+	POP3Port int `yaml:"pop3_port"`
+	// POP3SPort 是 POP3S 端口（隐式 TLS）；0 表示不监听。
+	POP3SPort int `yaml:"pop3s_port"`
+}
+
+// 外发方式与传输安全的取值：配置层与设置层共用这一份口径。
+const (
+	// OutboundModeDirect 是 MX 直投。
+	OutboundModeDirect = "direct"
+	// OutboundModeRelay 是经中继投递。
+	OutboundModeRelay = "relay"
+
+	// RelaySecurityNone 是明文传输。
+	RelaySecurityNone = "none"
+	// RelaySecurityStartTLS 是 STARTTLS 传输。
+	RelaySecurityStartTLS = "starttls"
+	// RelaySecurityTLS 是隐式 TLS（465）传输。
+	RelaySecurityTLS = "tls"
+)
+
+// 收信与外发参数的取值范围与默认值：配置层与设置层共用这一份，避免设置页能填、启动就报错。
+const (
+	MinMailServerSMTPPort        = 1
+	MaxMailServerSMTPPort        = 65535
+	MinMailServerSpamFilterLevel = 0
+	MaxMailServerSpamFilterLevel = 3
+	MinMailServerMaxMessageBytes = 1
+	// MinMailServerMaxRecipients 是 0：0 表示不限制收件人数。
+	MinMailServerMaxRecipients = 0
+	// MinMailServerSubmissionPort 是 0：提交端口默认不监听。
+	MinMailServerSubmissionPort = 0
+	MaxMailServerSubmissionPort = 65535
+	// MinMailServerSMTPSPort 是 0：SMTPS 提交端口可以关掉。
+	MinMailServerSMTPSPort = 0
+	MaxMailServerSMTPSPort = 65535
+	MinMailServerRelayPort = 1
+	MaxMailServerRelayPort = 65535
+	// IMAP / POP3 端口同样是 0 表示不监听：启用邮件服务不该顺带占两个端口。
+	// 证书签发方式：空串（自己放证书）、http。
+	CertificateModeHTTP = "http"
+
+	MinMailServerIMAPPort  = 0
+	MaxMailServerIMAPPort  = 65535
+	MinMailServerPOP3Port  = 0
+	MaxMailServerPOP3Port  = 65535
+	MinMailServerPOP3SPort = 0
+	MaxMailServerPOP3SPort = 65535
+
+	DefaultMailServerSMTPPort        = 25
+	DefaultMailServerMaxMessageBytes = 26214400
+	DefaultMailServerMaxRecipients   = 50
+	// 默认端口取邮件服务的标准口：25 收信、587 提交、993 IMAP（隐式 TLS）、
+	// 110 POP3、995 POP3S（隐式 TLS）。
+	DefaultMailServerSubmissionPort = 587
+	DefaultMailServerSMTPSPort      = 465
+	DefaultMailServerIMAPPort       = 993
+	DefaultMailServerPOP3Port       = 110
+	DefaultMailServerPOP3SPort      = 995
+	DefaultMailServerRelayPort      = 587
+	DefaultMailServerOutboundMode   = OutboundModeDirect
+	DefaultMailServerRelaySecurity  = RelaySecurityStartTLS
+)
+
+// DefaultMailServerAdKeywords 是广告箱的默认判定关键词；标题或正文命中任一即进广告箱。
+// 关键词偏保守：只收公认的推广词，避免把正常往来邮件误投进广告箱。
+var DefaultMailServerAdKeywords = []string{
+	"广告", "推广", "促销", "优惠码", "限时", "秒杀", "特价", "折扣", "退订",
+	"unsubscribe", "promotion", "discount", "advertisement",
 }
 
 type SessionConfig struct {

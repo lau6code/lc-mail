@@ -13,15 +13,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/ldap"
-	"github.com/lau6code/lc-base/apps/api/internal/mail"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/ldap"
+	"github.com/lau6code/lc-mail/apps/api/internal/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 type StorageTestResult struct {
@@ -150,7 +150,7 @@ func (s *SetupService) probeStorageLocal(ctx context.Context, in servicesegment.
 		}
 	}()
 	key := storage.GenerateKey(time.Now())
-	content := []byte("lc-base 初始化向导存储连通性测试")
+	content := []byte("lc-mail 初始化向导存储连通性测试")
 	if err := putGetDelete(ctx, st, key, content, storage.PutMeta{}); err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (s *SetupService) probeStorageDB(ctx context.Context, in servicesegment.Sto
 	}()
 
 	key := storage.GenerateKey(time.Now())
-	content := []byte("lc-base 初始化向导存储连通性测试")
+	content := []byte("lc-mail 初始化向导存储连通性测试")
 	sum := sha256.Sum256(content)
 	checksum := hex.EncodeToString(sum[:])
 	file := &domain.File{
@@ -235,7 +235,7 @@ func (s *SetupService) probeStorageS3(ctx context.Context, in servicesegment.Sto
 		warnings = append(warnings, "endpoint 使用 http://，凭据以明文传输")
 	}
 	key := storage.GenerateKey(time.Now())
-	content := []byte("lc-base 初始化向导存储连通性测试")
+	content := []byte("lc-mail 初始化向导存储连通性测试")
 	if err := putGetDelete(ctx, st, key, content, storage.PutMeta{}); err != nil {
 		return nil, err
 	}
@@ -288,7 +288,7 @@ func (s *SetupService) TestMail(ctx context.Context, in servicesegment.MailInput
 		return fmt.Errorf("%w: %w", faults.ErrInvalidProbeInput, err)
 	}
 	if err := mail.Send(ctx, cfg, strings.TrimSpace(recipient),
-		"lc-base 初始化向导连通性测试",
+		"lc-mail 初始化向导连通性测试",
 		"这是一封初始化向导的连通性测试邮件：收到即说明 SMTP 参数可用。"); err != nil {
 		return faults.ClassifyMailProbeError(err)
 	}

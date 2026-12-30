@@ -1,10 +1,11 @@
 // setup 阶段的凭据信封化；绑定标识前后端必须一致。
 import { buildEnvelope, fetchPasswordTransport } from './passwordTransport'
-import type { SetupCache, SetupDatabase, SetupMail, SetupStorage } from '@/types'
+import type { SetupCache, SetupDatabase, SetupMail, SetupMailServer, SetupStorage } from '@/types'
 import type {
   SetupCacheSection,
   SetupDatabaseSection,
   SetupMailSection,
+  SetupMailServerSection,
   SetupStorageSection,
 } from './setup'
 
@@ -13,12 +14,15 @@ export const SETUP_BIND_LABELS = {
   cacheRedis: 'setup:cache.redis',
   s3AccessKey: 'setup:storage.s3.access_key',
   mailPassword: 'setup:mail.smtp_password',
+  mailServerRelayPassword: 'setup:mail_server.relay_password',
+  mailServerDkimPrivateKey: 'setup:mail_server.dkim_private_key',
 } as const
 
 export type SetupDatabaseSecretPath = 'password'
 export type SetupCacheSecretPath = 'redis.password'
 export type SetupStorageSecretPath = 's3.access_key' | 's3.secret_key'
 export type SetupMailSecretPath = 'smtp_password'
+export type SetupMailServerSecretPath = 'relay_password' | 'dkim_private_key'
 
 // 秘密值留在段里，不在这里另存一份；路径必须与后端读取位置逐字一致。
 export interface SetupSecretBinding<P extends string = string> {
@@ -30,21 +34,25 @@ type SecretPathOf<T> = T extends SetupCache
   ? SetupCacheSecretPath
   : T extends SetupStorage
     ? SetupStorageSecretPath
-    : T extends SetupMail
-      ? SetupMailSecretPath
-      : T extends SetupDatabase
-        ? SetupDatabaseSecretPath
-        : never
+    : T extends SetupMailServer
+      ? SetupMailServerSecretPath
+      : T extends SetupMail
+        ? SetupMailSecretPath
+        : T extends SetupDatabase
+          ? SetupDatabaseSecretPath
+          : never
 
 type SectionOf<T> = T extends SetupCacheSection
   ? SetupCacheSection
   : T extends SetupStorageSection
     ? SetupStorageSection
-    : T extends SetupMailSection
-      ? SetupMailSection
-      : T extends SetupDatabaseSection
-        ? SetupDatabaseSection
-        : never
+    : T extends SetupMailServerSection
+      ? SetupMailServerSection
+      : T extends SetupMailSection
+        ? SetupMailSection
+        : T extends SetupDatabaseSection
+          ? SetupDatabaseSection
+          : never
 
 // mysql / postgres 用数据库用户名；sqlite 用固定常量。
 export function databaseBindLabel(driver: string, username: string): string {
@@ -53,7 +61,9 @@ export function databaseBindLabel(driver: string, username: string): string {
 
 // 每个请求都要重新调用（信封一次有效）；按段调用，避免同名字段互相覆盖。
 // LDAP 不走本模块：信封字段叫 envelope，绑定标识是测试账号。
-export async function withSetupSecrets<T extends SetupDatabase | SetupCache | SetupStorage | SetupMail>(
+export async function withSetupSecrets<
+  T extends SetupDatabase | SetupCache | SetupStorage | SetupMail | SetupMailServer,
+>(
   section: T,
   fields: readonly SetupSecretBinding<SecretPathOf<T>>[],
 ): Promise<SectionOf<T>> {

@@ -3,7 +3,7 @@
 package settings
 
 import (
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // 长度按字节数判：UTF-8 中文一个字 3 字节。

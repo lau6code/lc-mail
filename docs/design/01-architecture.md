@@ -2,13 +2,13 @@
 
 ## 1. 交付形态
 
-lc-base 是**单一二进制 + 单静态前端产物**的形态，与镜像仓一致：
+lc-mail 是**单一二进制 + 单静态前端产物**的形态，与镜像仓一致：
 
 ```
 前端产物 (apps/web/dist)
    │  拷贝
    ▼
-apps/api/internal/web/dist/  ──go:embed──►  Go 二进制 (bin/lc-base)
+apps/api/internal/web/dist/  ──go:embed──►  Go 二进制 (bin/lc-mail)
 ```
 
 `go:embed` 在**编译期**固化内容，所以构建顺序固定为 **前端 → 拷贝进 embed 目录 → 编译 Go**，
@@ -33,12 +33,12 @@ apps/api/internal/web/dist/  ──go:embed──►  Go 二进制 (bin/lc-base)
 **零代码生成**：表结构、API 契约、前端类型全部手写并各自校验，不引入 ORM 或 codegen 工具链。
 
 前端不用 WebCrypto 的原因（安全上下文限制 + 共享协议向量校验）见
-[04-auth.md](./04-auth.md) §9.3。
+[03-auth.md](./03-auth.md) §1.9.3。
 
 ## 3. 目录结构
 
 ```
-lc-base/
+lc-mail/
 ├─ Makefile                    # build / test / vet / fmt / check-* / run / setup / smoke
 ├─ AGENTS.md                   # 项目级 Agent 规则（硬规则 + 验证要求）
 ├─ README.md
@@ -51,48 +51,58 @@ lc-base/
 │  ├─ check-settings-keys.mjs  # 设置项清单三处一致
 │  └─ smoke.sh                 # 端到端冒烟
 ├─ apps/api/                   # Go 后端
-│  ├─ go.mod                   # module github.com/lau6code/lc-base/apps/api
+│  ├─ go.mod                   # module github.com/lau6code/lc-mail/apps/api
 │  ├─ cmd/                     # 入口：无参数启动服务，-version 输出构建信息
 │  ├─ tools/                   # 开发期校验命令，不参与服务构建
 │  │  └─ verify-password-crypto/ # 共享协议向量的 Go 侧校验
 │  └─ internal/
-│     ├─ config/               # 配置加载与校验（env + YAML）
-│     ├─ log/                  # 日志器（stdout + 文件双写、轮转、保留期清理）
-│     ├─ cache/                # 进程内 / Redis
-│     ├─ store/                # 三方言数据库、迁移、仓储
+│     ├─ bootstrap/           # 装配层：按依赖顺序把各服务接起来
+│     ├─ config/              # 配置加载与校验（env + YAML）
+│     ├─ log/                 # 日志器（stdout + 文件双写、轮转、保留期清理）
+│     ├─ cache/               # 进程内 / Redis
+│     ├─ store/               # 三方言数据库、迁移、仓储
 │     │  └─ migrations/{sqlite,postgres,mysql}/
-│     ├─ crypto/               # 口令传输密钥库、口令信封、令牌散列
-│     ├─ ldap/                 # LDAP simple bind + 条目属性读取 + RFC 4514 转义
-│     ├─ storage/              # 文件存储：local / db / s3
-│     ├─ domain/               # 领域模型
-│     ├─ service/              # 业务逻辑，按业务域分包
-     │  ├─ auth/              # 登录、口令校验、登录失败闸门
-     │  ├─ user/              # 用户、角色、口令散列
-     │  ├─ token/             # 用户令牌
-     │  ├─ session/           # 会话
-     │  ├─ twofactor/         # 二次认证（TOTP）
-     │  ├─ settings/          # 设置项注册表、设置表读写、配置导出
-     │  ├─ setup/             # 初始化向导与连通性探测
-     │  ├─ credentials/       # 备份凭据分段配置与数据迁移
-     │  ├─ file/              # 文件、头像、站点图标
-     │  ├─ audit/             # 操作审计
-     │  ├─ configfile/        # 配置文件与备份的读写
-     │  ├─ metrics/           # 进程运行指标的采集与查询
-     │  ├─ segment/           # 服务配置段的数据结构
-     │  └─ faults/            # 错误哨兵与探测失败分类
-│     ├─ server/               # HTTP 层：装配 + 各业务域端点
-│     │  ├─ webapp/            # HTTP 运行时：服务依赖、对外错误契约、请求上下文、中间件
-│     │  ├─ auth/              # 登录、会话、二次认证
-│     │  ├─ token/             # 用户令牌
-│     │  ├─ user/              # 用户、角色、头像
-│     │  ├─ settings/          # 设置项、配置备份、站点图标
-│     │  ├─ setup/             # 初始化向导与连通性探测
-│     │  ├─ credentials/       # 备份凭据分段配置与数据迁移
-│     │  ├─ file/              # 文件上传下载
-│     │  ├─ admin/             # 存储运维、邮件测试、操作审计
-│     │  └─ ops/               # 系统运维：运行指标、日志流、重启实例
-│     ├─ fsatomic/             # 原子文件写
-│     └─ web/dist/             # 前端产物嵌入目录（真实产物 + placeholder 并存）
+│     ├─ crypto/              # 口令传输密钥库、口令信封、令牌散列
+│     ├─ secret/              # 密文项的密钥派生与加解密
+│     ├─ ldap/                # LDAP simple bind + 条目属性读取 + RFC 4514 转义
+│     ├─ storage/             # 文件存储：local / db / s3
+│     ├─ cert/                # ACME 证书签发与续签
+│     ├─ totp/                # TOTP 密钥生成与校验
+│     ├─ datacopy/            # 数据库与存储的数据搬迁
+│     ├─ domain/              # 领域模型
+│     ├─ mail/                # SMTP 发信客户端（验证码、重置码、测试邮件）
+│     ├─ service/             # 业务逻辑，按业务域分包
+│     │  ├─ auth/             # 登录、口令校验、登录失败闸门
+│     │  ├─ user/             # 用户、角色、口令散列
+│     │  ├─ token/            # 用户令牌
+│     │  ├─ session/          # 会话
+│     │  ├─ twofactor/        # 二次认证（TOTP / 邮件验证码）
+│     │  ├─ passwordreset/    # 邮件验证码重置口令
+│     │  ├─ settings/         # 设置项注册表、设置表读写、配置导出
+│     │  ├─ setup/            # 初始化向导与连通性探测
+│     │  ├─ credentials/      # 备份凭据分段配置与数据迁移
+│     │  ├─ file/             # 文件、头像、站点图标
+│     │  ├─ mail/             # 邮件服务域：收信、外发、规则、POP3 / IMAP
+│     │  ├─ audit/            # 操作审计
+│     │  ├─ configfile/       # 配置文件与备份的读写
+│     │  ├─ metrics/          # 进程运行指标的采集与查询
+│     │  ├─ segment/          # 服务配置段的数据结构
+│     │  └─ faults/           # 错误哨兵与探测失败分类
+│     ├─ server/              # HTTP 层：装配 + 各业务域端点
+│     │  ├─ webapp/           # HTTP 运行时：服务依赖、对外错误契约、请求上下文、中间件
+│     │  ├─ auth/             # 登录、会话、二次认证
+│     │  ├─ token/            # 用户令牌
+│     │  ├─ user/             # 用户、角色、头像
+│     │  ├─ settings/         # 设置项、配置备份、站点图标
+│     │  ├─ setup/            # 初始化向导与连通性探测
+│     │  ├─ credentials/      # 备份凭据分段配置与数据迁移
+│     │  ├─ file/             # 文件上传下载
+│     │  ├─ mail/             # 邮件服务的 HTTP 端点
+│     │  ├─ certificate/      # 证书签发与 DNS 记录端点
+│     │  ├─ admin/            # 存储运维、邮件测试、操作审计
+│     │  └─ ops/              # 系统运维：运行指标、日志流、重启实例
+│     ├─ fsatomic/            # 原子文件写
+│     └─ web/dist/            # 前端产物嵌入目录（真实产物 + placeholder 并存）
 └─ apps/web/                   # Vue 3 + TS + Element Plus
    └─ src/
       ├─ api/                  # fetch 封装与各资源客户端
@@ -101,20 +111,24 @@ lc-base/
       │  ├─ dialogs/           # 弹窗
       │  ├─ token/  user/      # 令牌、用户
       │  ├─ settings/          # 设置页表单与分组
+      │  ├─ mail/              # 邮件：列表、正文、写信表单、文件夹与规则
       │  ├─ ops/               # 运维页：指标、配置备份、日志、重启
       │  ├─ setup/             # 初始化向导
       │  └─ keytools/          # 密钥工具
       ├─ composables/
       ├─ i18n/  locales/       # zh-CN / zh-TW / en
       ├─ router/  stores/  styles/  types/  utils/
-      └─ views/                # 页面（admin/ 下是管理页）
+      └─ views/                # 页面（admin/ 下是管理页，mail/ 下是邮箱页面）
 ```
 
 ## 4. 分层与依赖方向
 
 ```
 cmd
-      │  组装
+      │  启动
+      ▼
+ bootstrap/            装配层：按依赖顺序构造各服务并接线
+      │
       ▼
    server/  ──► service/  ──► store/  ──► database/sql
                    │  │           │
@@ -126,6 +140,9 @@ cmd
                    ├─► storage/
                    └─► config/
 ```
+
+`bootstrap` 只做装配：它把具体的 `service` / `store` / `cache` 实例接进 `server` 的
+依赖里，自己不写业务逻辑。`server` 的每个业务域包只声明自己要用哪些服务。
 
 **依赖方向单向向下**，`domain` 不依赖任何上层，`store` 不依赖 `service`。
 
@@ -147,7 +164,7 @@ Update(ctx context.Context, key string, fn func(old []byte, ok bool) (next []byt
   争抢越激烈撞得越狠。实测不退避时 16 个并发写同一个键只能成功 13 个（丢 3 个）；
   加上指数退避与随机抖动后，100 个并发写同一个键全部成功。
 - 需要「一个人可能有多个条目」的数据（目前是每用户的会话密钥包，见
-  [04-auth.md](./04-auth.md) §6.5）必须走 `Update`：先 `Get` 再 `Set` 会在并发下互相覆盖。
+  [03-auth.md](./03-auth.md) §1.6.5）必须走 `Update`：先 `Get` 再 `Set` 会在并发下互相覆盖。
 - 单条目、无并发读改写的场景继续用 `Set` / `SetNX`，不要把所有写入都套成 `Update`。
 
 ## 5. 配置优先级
@@ -173,7 +190,7 @@ Update(ctx context.Context, key string, fn func(old []byte, ok bool) (next []byt
 而 env 放在最上面，是为了让容器编排（docker-compose / k8s）能钉死关键值，
 并且**钉死的行为在 UI 上必须可见**（只读 + 标注来源），否则用户改了却发现没生效。
 
-初始化状态机（`system.initialized` 的判定依据与 reset 语义）见 [02-setup.md](./02-setup.md) §1。
+初始化状态机（`system.initialized` 的判定依据与 reset 语义）见 [02-platform.md](./02-platform.md) §1.1。
 
 ## 6. 错误处理原则
 
@@ -193,24 +210,41 @@ Update(ctx context.Context, key string, fn func(old []byte, ok bool) (next []byt
 /data/
 ├─ config/
 │  ├─ application.yaml         # 配置文件（setup 写、设置页回写）
-│  └─ password-key.pem         # 口令加密 X25519 私钥（0600）
+│  ├─ password-key.pem         # 口令加密 X25519 私钥（0600）
+│  ├─ secrets.key              # 密文项的根密钥（0600，由引导令牌派生）
+│  ├─ acme/
+│  │  └─ account.key           # ACME 账户私钥（0600）
+│  └─ tls/
+│     ├─ certificate.pem       # 自动签发的证书
+│     ├─ private.key           # 自动签发的私钥
+│     └─ issuer.pem            # 签发机构证书
 ├─ db/
-│  └─ lc-base.db             # SQLite 默认库
+│  └─ lc-mail.db             # SQLite 默认库
 ├─ files/                      # local 存储后端根目录
 └─ logs/
-   └─ lc-base.2026-11-28.log # 日志（带日期后缀）
+   └─ lc-mail.2026-11-28.log # 日志（带日期后缀）
 ```
 
-**落在磁盘上的只有一把密钥**：口令加密的 X25519 私钥（`config/password-key.pem`，0600）。
-两套登录凭据的密钥形态见 [04-auth.md](./04-auth.md) §1——基座**没有全局签名密钥**；
-上游项目若要引入（例如给 CLI 发长期自包含令牌），**必须与这把口令私钥分开存放**，
-理由见 04-auth 同节。
+`tls/` 下的三个文件只在 `mail_server.certificate_mode` 配了自动签发时才会出现；
+自己放证书时由 `mail_server.tls_cert` / `tls_key` 指向任意路径，不落到 `/data` 里。
+
+**落在磁盘上的密钥有三类**，用途各不相同：
+
+| 密钥 | 路径 | 用途 |
+|---|---|---|
+| 口令加密 X25519 私钥 | `config/password-key.pem` | 口令信封的收发与自助改口令加密 |
+| 密文项根密钥 | `config/secrets.key` | 设置项密文项（数据库口令、S3 钥匙等）的落盘加密 |
+| ACME 账户私钥 | `config/acme/account.key` | 证书自动签发与续签 |
+
+三把密钥互相独立，**不能共用一把**。基座**没有全局签名密钥**；
+上游项目若要引入（例如给 CLI 发长期自包含令牌），**必须与这三把分开存放**，
+理由见 [03-auth.md](./03-auth.md) §1.1。
 
 ## 8. 构建与运行
 
 ```bash
 make build VERSION=v1.0.0 # 前端 → 拷贝进 embed 目录 → 注入构建信息并编译后端
-make test-live             # 实库验证（需配 LAU6_LIVE_* 环境变量）
+make test-live             # 实库验证（需配 LC_LIVE_* 环境变量）
 make vet                   # 静态检查
 make fmt                   # 格式化 Go 代码
 make run                   # 本地跑后端
@@ -221,7 +255,7 @@ make smoke                 # 端到端冒烟测试
 通过 Go 链接器注入版本和构建时间；运行时不从环境变量或文件覆盖。
 
 ```text
-lc-base -version
+lc-mail -version
 VERSION: v1.0.0
 BUILD TIME: 2026-12-17 07:09:00
 ```
@@ -237,7 +271,7 @@ make check-settings-keys # 设置项清单三处一致
 ```
 
 方言差异（Postgres / MySQL）只有连真库才验得出来：`make test-live` 在配了
-`LAU6_LIVE_POSTGRES_*` / `LAU6_LIVE_MYSQL_*` 时跑真库验证，没配就跳过。
+`LC_LIVE_POSTGRES_*` / `LC_LIVE_MYSQL_*` 时跑真库验证，没配就跳过。
 
 ## 9. 容器化
 

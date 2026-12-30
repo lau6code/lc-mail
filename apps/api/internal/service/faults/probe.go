@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/mail"
 )
 
 // probeError 是探测失败的载体：kind 是服务自己的哨兵，reason 是驱动原文。

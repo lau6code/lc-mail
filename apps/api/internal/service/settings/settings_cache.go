@@ -3,8 +3,8 @@ package settings
 import (
 	"fmt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // CacheSwitchPlan 是缓存热切换的准备结果：准备段在落库前，提交段在落库后（否则表里写 redis 而私钥没搬，重启后 kid 变更导致全体登录失败）。

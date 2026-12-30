@@ -1,4 +1,4 @@
-// Command lc-base 是 lc 系列的通用基座服务。
+// Command lc-mail 是 lc 系列的通用基座服务。
 package main
 
 import (
@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/lau6code/lc-base/apps/api/internal/bootstrap"
+	"github.com/lau6code/lc-mail/apps/api/internal/bootstrap"
 )
 
 var (
@@ -38,7 +38,7 @@ func main() {
 	if err := run(os.Args[1:], os.Stdout, func() error {
 		return bootstrap.Serve(version)
 	}); err != nil {
-		fmt.Fprintf(os.Stderr, "lc-base: %v\n", err)
+		fmt.Fprintf(os.Stderr, "lc-mail: %v\n", err)
 		os.Exit(1)
 	}
 }

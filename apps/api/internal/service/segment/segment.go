@@ -106,3 +106,34 @@ type MailInput struct {
 	SMTPSecurity string
 	FromAddress  string
 }
+
+// MailServerInput 是邮件服务域（收信 + 外发）的配置段。
+// 这一段是必填的：邮件服务本身就是本项目的核心，没有它实例没有存在的意义。
+type MailServerInput struct {
+	Domains         []string
+	SMTPPort        int
+	MaxMessageBytes int
+	MaxRecipients   int
+	SpamFilterLevel int
+	SubmissionPort  int
+	SMTPSPort       int
+	IMAPPort        int
+	POP3Port        int
+	POP3SPort       int
+	OutboundMode    string
+	RelayHost       string
+	RelayPort       int
+	RelayUsername   string
+	// nil = 没填（保留当前值）。
+	RelayPassword *string
+	RelaySecurity string
+	// 明文回退：关掉后只走 STARTTLS 与隐式 TLS。
+	PlaintextFallback bool
+	DKIMSelector      string
+	// CertificateMode 是证书取得方式：空串 = 用户自己放证书；http / dns = 自动签发。
+	CertificateMode string
+	// nil = 没填（保留当前值）。
+	DKIMPrivateKey *string
+	TLSCert        string
+	TLSKey         string
+}

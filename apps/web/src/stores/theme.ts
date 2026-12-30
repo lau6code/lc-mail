@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 // 必须加载 Element Plus 暗色变量表，否则深色开关是假开关（类名切了界面不变）。
 import 'element-plus/theme-chalk/dark/css-vars.css'
 
-const STORAGE_KEY = 'lc-base.theme'
+const STORAGE_KEY = 'lc-mail.theme'
 
 export const themeNames = ['light', 'dark', 'neon'] as const
 export type ThemeName = (typeof themeNames)[number]

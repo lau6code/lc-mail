@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
 )
 
 type Options = webapp.Options

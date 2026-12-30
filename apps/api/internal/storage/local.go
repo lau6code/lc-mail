@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/fsatomic"
+	"github.com/lau6code/lc-mail/apps/api/internal/fsatomic"
 )
 
 const (

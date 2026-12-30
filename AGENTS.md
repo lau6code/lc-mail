@@ -1,6 +1,6 @@
 # AGENTS.md
 
-lc-base（lc 系列的通用基座）的项目级 Agent 规则。Go 后端 + Vue 3 前端 + SQLite/Redis 缓存 + LDAP 认证。
+lc-mail 邮件服务项目的项目级 Agent 规则。Go 后端 + Vue 3 前端 + SQLite/Redis 缓存 + LDAP 认证 + 自建邮件服务域（收信 / Web 邮箱 / 外发 / POP3 / IMAP）。
 
 本文件对**所有** agent（mavis / worker / explore / verifier，以及其他会读 `AGENTS.md` 的工具）在本仓库的**每次任务**生效。
 
@@ -42,7 +42,7 @@ lc-base（lc 系列的通用基座）的项目级 Agent 规则。Go 后端 + Vue
 
 ### 4、只留现状，不留历史与兼容层
 
-本项目是给其它项目做二次研发的**基座**，不是长期演进的线上产品。只对当前代码负责，不为过去和未来的版本让路。
+本项目是一个**邮件服务产品**：收信、Web 邮箱、外发、收信/拒收规则、POP3 / IMAP 都是产品功能，不是给别人二次研发的底座。只对当前代码负责，不为过去和未来的版本让路。
 
 - 注释只解释"为什么这么做"，不复述代码在做什么。删掉描述旧实现、记录改动过程、标注"以前/原来/已废弃"的注释。
 - 代码同样只留现在还在用的：死函数、注释掉的代码块、无人消费的开关、过期 TODO/FIXME，该删就删。确实要留的 TODO，必须写清为什么现在还不能做。
@@ -69,7 +69,7 @@ lc-base（lc 系列的通用基座）的项目级 Agent 规则。Go 后端 + Vue
 - **魔法值不出现**：阈值、超时、状态码、字段名这类字面量提成常量或枚举，名字自带含义。语言包里的文案键同理。
 - **注释只写"为什么"**：不写代码在做什么（那由代码本身说），只写代码说不清的理由、约束和权衡。一条注释一件事，写清关键约束即可；能用一两句话说完的不要写成三段，能用一行说清的不要写成小作文。不重复代码本身已经说清的信息（函数名、变量名、结构体字段已经表达了的），也不为了"显得完整"补齐废话——没有理由可写的地方留空比凑一句强。
 - **注释用自然语言写**：用普通文字把意思说清楚，不要用 `⚠️`、`✅`、`❌`、`👉` 这类特殊符号或 emoji 代替文字，人类注释里不这么写。
-- **注释和日志不引用设计文档**：不写"见 `04-auth.md`""按 `06-settings.md`"这类指向设计文档的内容。设计文档可能被删除，注释和日志必须自包含，离开文档也能读懂。
+- **注释和日志不引用设计文档**：不写"见 `03-auth.md`""按 `02-platform.md`"这类指向设计文档的内容。设计文档可能被删除，注释和日志必须自包含，离开文档也能读懂。
 - **选择直白写法**：能用顺序结构说清的事，不要硬拧成抽象工厂/泛型/反射。抽象层每多一层，读代码的人就多跳一次。宁可两处各写五行的直白代码，也不要抽一个看不懂的公共框架。
 - **少写防御式噪音**：`if err != nil { return err }` 之外无意义的空分支、无实际作用的重试包装、纯粹为了"看起来严谨"的参数校验，删掉。
 
@@ -99,11 +99,11 @@ lc-base（lc 系列的通用基座）的项目级 Agent 规则。Go 后端 + Vue
 
 ## 验证要求
 
-- 后端改动：`make vet`、必要时 `make fmt`。**后端没有单测框架**——改完只能靠静态检查、校验脚本和手动走查，交付时要说明走查了什么。涉及数据库方言的改动，在配了 `LAU6_LIVE_POSTGRES_*` / `LAU6_LIVE_MYSQL_*` 的机器上跑 `make test-live`（没配就跳过，等于没验）。
+- 后端改动：`make vet`、必要时 `make fmt`。**后端没有单测框架**——改完只能靠静态检查、校验脚本和手动走查，交付时要说明走查了什么。涉及数据库方言的改动，在配了 `LC_LIVE_POSTGRES_*` / `LC_LIVE_MYSQL_*` 的机器上跑 `make test-live`（没配就跳过，等于没验）。
 - 前端改动：`make build-web`（= `pnpm install --frozen-lockfile && pnpm run build`，内含 `vue-tsc` 类型检查）。前端**没有单测框架**，只能靠类型检查 + 手动走查，交付时要说明走查了什么。
 - 改了界面文案（`apps/web/src/locales/*.ts`）还要跑 `make check-i18n`：它校验三种语言包的键结构一致、代码里引用的键都存在、同一条文案的占位符一致。漏键时 vue-i18n 会把**键名本身**当文案显示出来（界面上出现 `settings.groupBasic` 这种鬼东西），而这在生产构建里是静默的。
 - 改了前端加密（`apps/web/src/api/passwordCrypto.ts`）还要跑 `make check-crypto`：它用前端真实实现复现共享协议向量，Go 侧用同一份向量验解密。前后端互操作错了只表现为"解密失败"，没有别的自动化守门。
-- 增删设置项（`apps/api/internal/service/settings/settings_defs.go` 里的 `AllSettingDefs`）还要跑 `make check-settings-keys`：它比对后端定义、前端设置页分组（`apps/web/src/views/admin/SettingsView.vue` 的 `GROUPS`）、设计文档 `06-settings.md` 三处清单。漏一处 = 设置页上少一个入口或文档与实现对不上，而两边都不会报错。
+- 增删设置项（`apps/api/internal/service/settings/settings_defs.go` 里的 `AllSettingDefs`）还要跑 `make check-settings-keys`：它比对后端定义、前端设置页分组（`apps/web/src/views/admin/SettingsView.vue` 的 `GROUPS`）、设计文档 `docs/design/02-platform.md` 的「设置项清单」一节三处清单。漏一处 = 设置页上少一个入口或文档与实现对不上，而两边都不会报错。
 - 完整产物构建必须走 `make build`，顺序固定为 **前端 → 拷贝进 embed 目录 → 编译 Go**：`go:embed` 在编译期固化内容，顺序反了会把旧产物嵌进二进制。
 - 没跑成的检查必须如实报告，不许用"应该没问题"代替实测结果。
 
@@ -111,10 +111,11 @@ lc-base（lc 系列的通用基座）的项目级 Agent 规则。Go 后端 + Vue
 
 | 位置 | 内容 |
 |---|---|
-| `apps/api` | Go 后端，模块名 `github.com/lau6code/lc-base/apps/api`（Go 1.26）；`cmd/` 是入口（只有一个自包含的 `main.go`），`internal/` 是实现，`tools/` 是开发期校验命令（`verify-password-crypto` 验共享协议向量的 Go 侧） |
+| `apps/api` | Go 后端，模块名 `github.com/lau6code/lc-mail/apps/api`（Go 1.26）；`cmd/` 是入口（只有一个自包含的 `main.go`），`internal/` 是实现，`tools/` 是开发期校验命令（`verify-password-crypto` 验共享协议向量的 Go 侧） |
 | `apps/web` | Vue 3.5 + TypeScript + Element Plus + Pinia + Vite 6（pnpm）；界面文案在 `apps/web/src/locales/`（zh-CN / zh-TW / en），`scripts/check-i18n.mjs` 校验三者一致性；口令加密用 `@noble/ciphers` / `@noble/hashes`（**不依赖 WebCrypto**——`crypto.subtle` 只在安全上下文可用） |
 | `apps/api/internal/web/dist` | 前端产物嵌入目录，真实产物与 `placeholder/`、`.gitkeep` 并存；**占位文件不能删**，否则干净 checkout 编译不过 |
-| `docs/design/` | 设计文档（中文），接口与数据契约见 `07-api.md`，鉴权见 `04-auth.md`，配置项见 `06-settings.md`，存储见 `05-storage.md` |
+| `apps/api/internal/mail`、`internal/service/mail` | 邮件服务域实现：SMTP 收信、Web 邮箱、外发与中继、收信/拒收规则、POP3 / IMAP |
+| `docs/design/` | 设计文档（中文），接口与数据契约见 `04-api.md`，鉴权见 `03-auth.md`，配置项与存储见 `02-platform.md`，邮件服务业务域见 `05-mail.md` |
 | `docker/`、`docker-compose.yaml` | 部署与运行时编排 |
 
 ## 其他约定

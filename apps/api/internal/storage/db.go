@@ -9,8 +9,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 const dbListPageSize = 200

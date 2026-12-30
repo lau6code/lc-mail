@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // SystemTitle 返回当前生效的系统标题（生成 otpauth URI 的 issuer 用）。
 func (a *App) SystemTitle() string {
 	cfg := a.Settings.Snapshot()
 	if cfg == nil {
-		return "lc-base"
+		return "lc-mail"
 	}
 	return cfg.Core.SystemTitle
 }

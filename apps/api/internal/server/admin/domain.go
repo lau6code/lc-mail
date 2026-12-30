@@ -3,7 +3,7 @@ package admin
 
 import (
 	"github.com/go-chi/chi/v5"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
 )
 
 type Handlers struct {
@@ -22,4 +22,8 @@ func (h *Handlers) Register(r chi.Router, g webapp.Guards) {
 	r.With(g.RoleAdmin, g.ReadWriteToken, g.SetupDone).Post("/admin/storage/purge-orphans", h.handleStoragePurgeOrphans)
 	r.With(g.RoleAdmin, g.ReadOnlyToken, g.SetupDone).Get("/admin/storage/status", h.handleStorageStatus)
 	r.With(g.RoleAdmin, g.ReadOnlyToken, g.SetupDone).Get("/admin/audit", h.handleListAudits)
+	r.With(g.RoleAdmin, g.ReadOnlyToken, g.SetupDone).Get("/admin/mail-reject-rules", h.handleListRejectRules)
+	r.With(g.RoleAdmin, g.ReadWriteToken, g.SetupDone).Post("/admin/mail-reject-rules", h.handleCreateRejectRule)
+	r.With(g.RoleAdmin, g.ReadWriteToken, g.SetupDone).Put("/admin/mail-reject-rules/{id}", h.handleUpdateRejectRule)
+	r.With(g.RoleAdmin, g.ReadWriteToken, g.SetupDone).Delete("/admin/mail-reject-rules/{id}", h.handleDeleteRejectRule)
 }

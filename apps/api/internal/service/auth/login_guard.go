@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // loginBackoffBase 是指数退避的起始时长；lockFor 是上限，不是固定时长。

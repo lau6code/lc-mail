@@ -15,12 +15,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/ldap"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/cert"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/ldap"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // 初始化向导的错误哨兵；HTTP 层用 errors.Is 把它们映射成状态码（409 / 401 / 500）。
@@ -48,6 +49,10 @@ type SetupDeps struct {
 	ReloadCache func(cfg *config.Config) error
 	// 为 nil 用真实 ldap.Client；测试注入假实现。
 	LDPAuthenticator func(cfg ldap.Config) ldap.Authenticator
+	// 证书签发器；为 nil 时证书相关端点直接报错，不做假签发。
+	Certs *cert.Manager
+	// 数据目录：证书落盘位置由它决定。
+	DataDir string
 }
 
 type SetupService struct {
@@ -57,6 +62,8 @@ type SetupService struct {
 	secretsKeyPath    string
 	reloadCache       func(cfg *config.Config) error
 	ldapAuthenticator func(ldap.Config) ldap.Authenticator
+	certs             *cert.Manager
+	dataDir           string
 }
 
 func NewSetupService(d SetupDeps) *SetupService {
@@ -67,6 +74,8 @@ func NewSetupService(d SetupDeps) *SetupService {
 		secretsKeyPath:    d.SecretsKeyPath,
 		reloadCache:       d.ReloadCache,
 		ldapAuthenticator: d.LDPAuthenticator,
+		certs:             d.Certs,
+		dataDir:           d.DataDir,
 	}
 }
 
@@ -111,6 +120,8 @@ type SetupInput struct {
 	Storage  *servicesegment.StorageInput
 	LDAP     *servicesegment.LDAPInput
 	Mail     *servicesegment.MailInput
+	// nil = 向导没碰邮件服务这一段；与「显式关掉邮件服务」必须分得开。
+	MailServer *servicesegment.MailServerInput
 }
 
 // nil = 没填，回退当前生效值（env 口令已在快照里，拿空口令连必认证失败）。

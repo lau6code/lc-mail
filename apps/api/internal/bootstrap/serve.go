@@ -22,7 +22,7 @@ func Serve(version string) error {
 	}
 	defer func() {
 		if cerr := a.close(); cerr != nil {
-			fmt.Fprintf(os.Stderr, "lc-base: 关闭运行期资源失败: %v\n", cerr)
+			fmt.Fprintf(os.Stderr, "lc-mail: 关闭运行期资源失败: %v\n", cerr)
 		}
 	}()
 

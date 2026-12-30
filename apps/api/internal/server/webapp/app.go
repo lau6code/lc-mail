@@ -5,24 +5,26 @@ import (
 	"io/fs"
 	"log/slog"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/log"
-	serviceaudit "github.com/lau6code/lc-base/apps/api/internal/service/audit"
-	serviceauth "github.com/lau6code/lc-base/apps/api/internal/service/auth"
-	servicecredentials "github.com/lau6code/lc-base/apps/api/internal/service/credentials"
-	servicefile "github.com/lau6code/lc-base/apps/api/internal/service/file"
-	"github.com/lau6code/lc-base/apps/api/internal/service/metrics"
-	"github.com/lau6code/lc-base/apps/api/internal/service/passwordreset"
-	servicesession "github.com/lau6code/lc-base/apps/api/internal/service/session"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	servicesetup "github.com/lau6code/lc-base/apps/api/internal/service/setup"
-	servicetoken "github.com/lau6code/lc-base/apps/api/internal/service/token"
-	servicetwofactor "github.com/lau6code/lc-base/apps/api/internal/service/twofactor"
-	serviceuser "github.com/lau6code/lc-base/apps/api/internal/service/user"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/cert"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/log"
+	serviceaudit "github.com/lau6code/lc-mail/apps/api/internal/service/audit"
+	serviceauth "github.com/lau6code/lc-mail/apps/api/internal/service/auth"
+	servicecredentials "github.com/lau6code/lc-mail/apps/api/internal/service/credentials"
+	servicefile "github.com/lau6code/lc-mail/apps/api/internal/service/file"
+	servicemail "github.com/lau6code/lc-mail/apps/api/internal/service/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/metrics"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/passwordreset"
+	servicesession "github.com/lau6code/lc-mail/apps/api/internal/service/session"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	servicesetup "github.com/lau6code/lc-mail/apps/api/internal/service/setup"
+	servicetoken "github.com/lau6code/lc-mail/apps/api/internal/service/token"
+	servicetwofactor "github.com/lau6code/lc-mail/apps/api/internal/service/twofactor"
+	serviceuser "github.com/lau6code/lc-mail/apps/api/internal/service/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 type Options struct {
@@ -61,6 +63,9 @@ type Options struct {
 	// 可空 → 文件端点回 503。
 	Files *servicefile.FileService
 
+	// 可空 → 邮件端点回 503。
+	Mail *servicemail.MailService
+
 	// 可空 → 头像端点回 503。
 	Avatar *servicefile.AvatarService
 
@@ -97,6 +102,9 @@ type Options struct {
 	// 可空 → 实时日志端点回 503。
 	LogHub *log.Hub
 
+	// 可空 → 证书签发端点与 ACME 挑战端点回 503。
+	Certs *cert.Manager
+
 	// 留空时用默认值；只来自配置文件，不是设置项。
 	CookieName string
 
@@ -121,6 +129,9 @@ type App struct {
 
 	TwoFactor *servicetwofactor.TwoFactor
 
+	// 证书签发器；为 nil 时证书相关端点回 503。
+	Certs *cert.Manager
+
 	// New 已校验非空，缺了不会到这里。
 	PasswordReset *passwordreset.Service
 
@@ -133,6 +144,8 @@ type App struct {
 	Credentials *servicecredentials.Service
 
 	Files *servicefile.FileService
+
+	Mail *servicemail.MailService
 
 	Avatar *servicefile.AvatarService
 
@@ -215,6 +228,7 @@ func New(o Options) (*App, error) {
 		Audit:         o.Audit,
 		Credentials:   o.Credentials,
 		Files:         o.Files,
+		Mail:          o.Mail,
 		Avatar:        o.Avatar,
 		Icons:         o.Icons,
 		Migrator:      o.Migrator,
@@ -228,6 +242,7 @@ func New(o Options) (*App, error) {
 		ListenAddr:    o.ListenAddr,
 		Metrics:       o.Metrics,
 		LogHub:        o.LogHub,
+		Certs:         o.Certs,
 		Restart:       o.Restart,
 	}, nil
 }

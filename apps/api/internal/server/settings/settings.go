@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
 )
 
 func (h *Handlers) handleGetSettings(w http.ResponseWriter, r *http.Request) {

@@ -14,7 +14,7 @@ const BACKEND_FILE = join(root, 'apps/api/internal/service/settings/settings_def
 /** 前端设置页（GROUPS 在普通 script 块里）。 */
 const FRONTEND_FILE = join(root, 'apps/web/src/views/admin/SettingsView.vue')
 
-const DOC_FILE = join(root, 'docs/design/06-settings.md')
+const DOC_FILE = join(root, 'docs/design/02-platform.md')
 
 const problems = []
 
@@ -55,19 +55,20 @@ function frontendGroups() {
 /**
  * 从清单文件的表格里抓设置项键。
  *
- * 注意：**只扫清单那一节**：先定位 `## 2. 设置项清单`，
- *    再定位下一个 `## ` 标题，只在这段里找 `| `xxx` |` 形式的行。
+ * 注意：**只扫清单那一节**：先按标题文字定位「设置项清单」，
+ *    再定位下一个同级或更高级的标题，只在这段里找 `| `xxx` |` 形式的行。
  */
 function docKeys() {
   const text = readFileSync(DOC_FILE, 'utf8')
-  const start = text.indexOf('## 2. 设置项清单')
-  if (start < 0) {
-    fail(`清单文件里找不到「## 2. 设置项清单」这一节（${DOC_FILE}）`)
+  const heading = /^(#{2,6})\s+[\d.]+\s+设置项清单\s*$/m.exec(text)
+  if (!heading) {
+    fail(`清单文件里找不到「设置项清单」这一节（${DOC_FILE}）`)
     return []
   }
-  const rest = text.slice(start)
-  const next = rest.indexOf('\n## ', 1)
-  const section = next < 0 ? rest : rest.slice(0, next)
+  const level = heading[1].length
+  const afterHeading = text.slice(heading.index + heading[0].length)
+  const next = new RegExp(`^#{1,${level}}\\s`, 'm').exec(afterHeading)
+  const section = heading[0] + (next < 0 ? afterHeading : afterHeading.slice(0, next.index))
 
   const keys = []
   for (const match of section.matchAll(/^\|\s*`([^`]+)`\s*\|/gm)) {

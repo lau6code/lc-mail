@@ -79,7 +79,7 @@ const resetRules = computed<FormRules>(() => ({
 /** 只接受站内相对路径，避免开放重定向。 */
 const redirect = computed(() => {
   const target = route.query.redirect
-  return typeof target === 'string' && target.startsWith('/') ? target : '/'
+  return typeof target === 'string' && target.startsWith('/') ? target : '/welcome'
 })
 
 function messageFor(err: unknown): string {

@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // enumSet 是枚举型设置项的取值集合，判定与错误文案都从它生成。
@@ -35,6 +35,7 @@ var (
 	logRotateEnum           = enumSet{"daily", "size"}
 	twoFactorModeEnum       = enumSet{TwoFactorModeNone, TwoFactorModeMFA, TwoFactorModeEmail}
 	mailSecurityEnum        = enumSet{"none", "starttls", "tls"}
+	mailOutboundModeEnum    = enumSet{OutboundModeDirect, OutboundModeRelay}
 )
 
 // Validate 校验配置并一次列全所有错误。
@@ -121,6 +122,7 @@ func Validate(c *Config) error {
 	errs = append(errs, validateAudit(c)...)
 	errs = append(errs, validateTwoFactor(c)...)
 	errs = append(errs, validateMail(c)...)
+	errs = append(errs, validateMailServer(c)...)
 	errs = append(errs, validateCachePool(c)...)
 	errs = append(errs, validateOps(c)...)
 
@@ -272,6 +274,84 @@ func validateMail(c *Config) []error {
 	}
 	if c.Mail.SMTPPort < 1 || c.Mail.SMTPPort > 65535 {
 		errs = append(errs, fmt.Errorf("mail.smtp_port 非法: %d", c.Mail.SMTPPort))
+	}
+	return errs
+}
+
+// validateMailServer 挡住 yaml/env 写进来的非法收信参数；设置页的值由 SettingDef 的 Min/Max 管。
+func validateMailServer(c *Config) []error {
+	var errs []error
+	m := c.MailServer
+	if m.SMTPPort < MinMailServerSMTPPort || m.SMTPPort > MaxMailServerSMTPPort {
+		errs = append(errs, fmt.Errorf("mail_server.smtp_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerSMTPPort, MaxMailServerSMTPPort, m.SMTPPort))
+	}
+	if m.SpamFilterLevel < MinMailServerSpamFilterLevel || m.SpamFilterLevel > MaxMailServerSpamFilterLevel {
+		errs = append(errs, fmt.Errorf("mail_server.spam_filter_level 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerSpamFilterLevel, MaxMailServerSpamFilterLevel, m.SpamFilterLevel))
+	}
+	if m.MaxMessageBytes < MinMailServerMaxMessageBytes {
+		errs = append(errs, fmt.Errorf("mail_server.max_message_bytes 必须 >= %d（实际 %d）",
+			MinMailServerMaxMessageBytes, m.MaxMessageBytes))
+	}
+	if m.MaxRecipients < MinMailServerMaxRecipients {
+		errs = append(errs, fmt.Errorf("mail_server.max_recipients 不能为负（实际 %d；0 表示不限制收件人数）", m.MaxRecipients))
+	}
+	if m.SubmissionPort < MinMailServerSubmissionPort || m.SubmissionPort > MaxMailServerSubmissionPort {
+		errs = append(errs, fmt.Errorf("mail_server.submission_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerSubmissionPort, MaxMailServerSubmissionPort, m.SubmissionPort))
+	}
+	if m.SMTPSPort < MinMailServerSMTPSPort || m.SMTPSPort > MaxMailServerSMTPSPort {
+		errs = append(errs, fmt.Errorf("mail_server.smtps_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerSMTPSPort, MaxMailServerSMTPSPort, m.SMTPSPort))
+	}
+	if m.IMAPPort < MinMailServerIMAPPort || m.IMAPPort > MaxMailServerIMAPPort {
+		errs = append(errs, fmt.Errorf("mail_server.imap_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerIMAPPort, MaxMailServerIMAPPort, m.IMAPPort))
+	}
+	if m.POP3Port < MinMailServerPOP3Port || m.POP3Port > MaxMailServerPOP3Port {
+		errs = append(errs, fmt.Errorf("mail_server.pop3_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerPOP3Port, MaxMailServerPOP3Port, m.POP3Port))
+	}
+	if m.POP3SPort < MinMailServerPOP3SPort || m.POP3SPort > MaxMailServerPOP3SPort {
+		errs = append(errs, fmt.Errorf("mail_server.pop3s_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerPOP3SPort, MaxMailServerPOP3SPort, m.POP3SPort))
+	}
+	if !mailOutboundModeEnum.contains(m.OutboundMode) {
+		errs = append(errs, fmt.Errorf("mail_server.outbound_mode 非法: %q（支持 %s）",
+			m.OutboundMode, mailOutboundModeEnum.list()))
+	}
+	if m.OutboundMode == OutboundModeRelay && strings.TrimSpace(m.RelayHost) == "" {
+		errs = append(errs, fmt.Errorf("mail_server.outbound_mode=relay 时 mail_server.relay_host 必填"))
+	}
+	if m.RelayPort < MinMailServerRelayPort || m.RelayPort > MaxMailServerRelayPort {
+		errs = append(errs, fmt.Errorf("mail_server.relay_port 必须在 %d..%d 之间（实际 %d）",
+			MinMailServerRelayPort, MaxMailServerRelayPort, m.RelayPort))
+	}
+	if !mailSecurityEnum.contains(m.RelaySecurity) {
+		errs = append(errs, fmt.Errorf("mail_server.relay_security 非法: %q（支持 %s）",
+			m.RelaySecurity, mailSecurityEnum.list()))
+	}
+	// 证书与私钥必须成对：只配一半时提交端口没法提供 STARTTLS，配置本身就是错的。
+	// IMAP、SMTPS 与 POP3S 是隐式 TLS：配了端口却没有证书，实例就起不来。
+	// 只在真的要监听时才要求证书：没配收信域名时不监听。
+	for _, implicitTLS := range []struct {
+		settingKey string
+		port       int
+		service    string
+	}{
+		{"imap_port", m.IMAPPort, "IMAP"},
+		{"smtps_port", m.SMTPSPort, "SMTPS"},
+		{"pop3s_port", m.POP3SPort, "POP3S"},
+	} {
+		if len(m.Domains) > 0 && implicitTLS.port != 0 && strings.TrimSpace(m.TLSCert) == "" {
+			errs = append(errs, fmt.Errorf(
+				"mail_server.%s 非 0 时必须配置 mail_server.tls_cert 与 mail_server.tls_key（%s 走隐式 TLS）",
+				implicitTLS.settingKey, implicitTLS.service))
+		}
+	}
+	if (strings.TrimSpace(m.TLSCert) == "") != (strings.TrimSpace(m.TLSKey) == "") {
+		errs = append(errs, fmt.Errorf("mail_server.tls_cert 与 mail_server.tls_key 必须同时配置或同时留空"))
 	}
 	return errs
 }

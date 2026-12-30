@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/mail"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
-	"github.com/lau6code/lc-base/apps/api/internal/totp"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/totp"
 )
 
 const (
@@ -309,7 +309,7 @@ func (t *TwoFactor) SendTestEmail(ctx context.Context, to string) error {
 		return err
 	}
 	subject := "SMTP 测试邮件"
-	body := "这是一封来自 lc-base 的测试邮件。收到它说明 SMTP 配置可用。"
+	body := "这是一封来自 lc-mail 的测试邮件。收到它说明 SMTP 配置可用。"
 	if err := mail.Send(ctx, mailCfg, to, subject, body); err != nil {
 		return fmt.Errorf("发送测试邮件失败: %w", err)
 	}

@@ -182,3 +182,35 @@ var ErrPasswordResetMailFailed = errors.New("重置邮件发送失败")
 
 // ErrPasswordResetUnavailable 表示重置流程依赖的缓存未接线。
 var ErrPasswordResetUnavailable = errors.New("口令重置服务不可用")
+
+// 邮件服务域的错误哨兵；HTTP 层据此映射成具体错误码，调用方一律用 errors.Is 判定。
+var (
+	// ErrMailMessageNotFound 表示邮件不存在，或不属于当前用户。
+	ErrMailMessageNotFound = errors.New("邮件不存在")
+	// ErrMailBatchInvalid 表示批量操作的入参非法：没选邮件、动作不在枚举内、邮件数超限。
+	ErrMailBatchInvalid = errors.New("批量操作参数不合法")
+	// ErrMailFolderNotFound 表示自定义文件夹不存在，或不属于当前用户。
+	ErrMailFolderNotFound = errors.New("邮件文件夹不存在")
+	// ErrMailFolderInvalid 表示文件夹名非法、重名，或父文件夹不可用。
+	ErrMailFolderInvalid = errors.New("邮件文件夹不合法")
+	// ErrMailRuleNotFound 表示收信规则不存在，或不属于当前用户。
+	ErrMailRuleNotFound = errors.New("收信规则不存在")
+	// ErrMailRuleInvalid 表示规则内容非法：条件/动作为空、枚举越界、正则编译失败、目标文件夹不可用、转发地址非法。
+	ErrMailRuleInvalid = errors.New("收信规则不合法")
+	// ErrMailRejectRuleNotFound 表示拒收规则不存在。
+	ErrMailRejectRuleNotFound = errors.New("拒收规则不存在")
+	// ErrMailRejectRuleInvalid 表示拒收规则内容非法：类型越界、取值解析失败，或与已有规则重复。
+	ErrMailRejectRuleInvalid = errors.New("拒收规则不合法")
+	// ErrSetupMailServerCertificateMissing 是向导阶段的参数错误：IMAP 端口开着却没有证书。
+	ErrSetupMailServerCertificateMissing = errors.New("IMAP 端口需要证书")
+	// ErrMailServerMisconfigured 表示邮件服务配置不完整（例如启用中继却没填中继主机）。
+	ErrMailServerMisconfigured = errors.New("邮件服务配置不完整")
+	// ErrMailDeliveryFailed 表示外发投递失败，失败原因在邮件的 delivery_error 列里。
+	ErrMailDeliveryFailed = errors.New("邮件投递失败")
+	// ErrMailFromUnusable 表示发件人地址不可用：实例没有配置收信域名，拼不出用户名@主域名。
+	ErrMailFromUnusable = errors.New("发件人地址不可用")
+	// ErrMailAttachmentNotFound 表示附件文件不存在，或不是当前用户上传的。
+	ErrMailAttachmentNotFound = errors.New("附件文件不存在")
+	// ErrMailRecallNotPossible 表示这封信撤不回来：不是发出去的信，或收件人都在站外。
+	ErrMailRecallNotPossible = errors.New("这封信撤不回来")
+)

@@ -5,21 +5,23 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/lau6code/lc-base/apps/api/internal/server/admin"
-	"github.com/lau6code/lc-base/apps/api/internal/server/auth"
-	"github.com/lau6code/lc-base/apps/api/internal/server/credentials"
-	"github.com/lau6code/lc-base/apps/api/internal/server/file"
-	"github.com/lau6code/lc-base/apps/api/internal/server/ops"
-	"github.com/lau6code/lc-base/apps/api/internal/server/settings"
-	"github.com/lau6code/lc-base/apps/api/internal/server/setup"
-	"github.com/lau6code/lc-base/apps/api/internal/server/token"
-	"github.com/lau6code/lc-base/apps/api/internal/server/user"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/admin"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/auth"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/certificate"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/credentials"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/file"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/mail"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/ops"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/settings"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/setup"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/token"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/user"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
 )
 
 // 中间件链：Recoverer → WithRequestTimeout → RequestID → AccessLog → SecurityHeaders
 // → WithClientIP → WithSession → [路由级] Login / RoleAdmin / 令牌范围 → SetupDone。
-// WithSession 不返回错误，只把当前用户放进 context；未登录由 Login 拦，公开端点不因认证解析失败而 500。
+// WithSession 解析身份失败时回 503（会话服务不可用）；解析不出身份但没报错时按未登录处理，由 Login 拦。
 func (a *App) Routes() http.Handler {
 	r := chi.NewRouter()
 
@@ -53,6 +55,7 @@ func (a *App) mountPublicRoutes(r chi.Router) {
 
 	settings.New(a.App).RegisterPublic(r)
 	setup.New(a.App).RegisterPublic(r)
+	certificate.New(a.App).RegisterPublic(r)
 }
 
 func (a *App) mountAPIRoutes(r chi.Router) {
@@ -66,8 +69,10 @@ func (a *App) mountAPIRoutes(r chi.Router) {
 		settings.New(a.App).Register(r, g)
 		user.New(a.App).Register(r, g)
 		file.New(a.App).Register(r, g)
+		mail.New(a.App).Register(r, g)
 		credentials.New(a.App).Register(r, g)
 		admin.New(a.App).Register(r, g)
 		ops.New(a.App, a.Metrics, a.LogHub).Register(r, g)
+		certificate.New(a.App).Register(r, g)
 	})
 }

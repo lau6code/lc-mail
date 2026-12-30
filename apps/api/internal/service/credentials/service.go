@@ -3,8 +3,8 @@ package credentials
 import (
 	"log/slog"
 
-	"github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 // Service 负责备份凭据的分段配置、探测与数据迁移。

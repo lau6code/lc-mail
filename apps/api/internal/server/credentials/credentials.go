@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	servicecredentials "github.com/lau6code/lc-base/apps/api/internal/service/credentials"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	servicecredentials "github.com/lau6code/lc-mail/apps/api/internal/service/credentials"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
 )
 
 func (h *Handlers) handleListCredentialTargets(w http.ResponseWriter, r *http.Request) {

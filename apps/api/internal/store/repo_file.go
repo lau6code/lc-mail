@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 // files 表读取列，顺序须与 scanFile 一致。
@@ -69,6 +69,22 @@ func (d *DB) FileByStorageKey(ctx context.Context, key string) (*domain.File, er
 	}
 	if err != nil {
 		return nil, fmt.Errorf("按 storage_key 查文件 %q: %w", key, err)
+	}
+	return f, nil
+}
+
+// FileByContent 按上传者、文件名、内容类型与内容摘要查已有文件行：
+// 同一份文件重复上传时靠它复用，避免再写一份字节。
+func (d *DB) FileByContent(ctx context.Context, createdBy int64, filename, contentType, checksum string) (*domain.File, error) {
+	row := d.QueryRow(ctx, `SELECT `+fileColumns+fileFrom+`
+		WHERE f.created_by = ? AND f.filename = ? AND f.content_type = ? AND f.checksum_sha256 = ?`,
+		createdBy, filename, contentType, checksum)
+	f, err := scanFile(row.Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("按内容摘要查文件 %q: %w", filename, err)
 	}
 	return f, nil
 }

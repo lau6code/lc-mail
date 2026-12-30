@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	servicecredentials "github.com/lau6code/lc-base/apps/api/internal/service/credentials"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	servicecredentials "github.com/lau6code/lc-mail/apps/api/internal/service/credentials"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // 把运行中实例的数据整库复制到备份配置指向的数据库；目标库已有数据时先回「目标库不空」，

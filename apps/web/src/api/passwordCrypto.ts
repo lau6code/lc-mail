@@ -211,7 +211,7 @@ function aesGcmEncrypt(key: Uint8Array, iv: Uint8Array, plaintext: Uint8Array): 
 
 
 function passwordKdfInfo(username: string, kid: string): string {
-  return `lc-base password v1 | ${username}${kid}`
+  return `lc-mail password v1 | ${username}${kid}`
 }
 
 export async function encryptPassword(

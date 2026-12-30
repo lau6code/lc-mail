@@ -18,15 +18,15 @@ import (
 
 	"crypto/sha256"
 
-	"github.com/lau6code/lc-base/apps/api/internal/fsatomic"
+	"github.com/lau6code/lc-mail/apps/api/internal/fsatomic"
 )
 
 const (
 	Prefix = "enc:v1:"
 	keyLen = 32
 	// 把派生出的密钥与其它用途隔开。
-	hkdfSalt = "lc-base/config-secrets/v1/salt"
-	hkdfInfo = "lc-base/config-secrets/v1"
+	hkdfSalt = "lc-mail/config-secrets/v1/salt"
+	hkdfInfo = "lc-mail/config-secrets/v1"
 
 	keyFileMode os.FileMode = 0o600
 	keyDirMode  os.FileMode = 0o750

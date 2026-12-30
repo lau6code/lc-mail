@@ -4,17 +4,19 @@ import {
   FolderOpened,
   HomeFilled,
   Key,
+  Message,
   Odometer,
   Setting,
   UserFilled,
   User,
 } from '@element-plus/icons-vue'
-import { ElMenu, ElMenuItem, ElSubMenu } from 'element-plus'
-import { computed } from 'vue'
+import { ElMenu, ElMenuItem, ElSubMenu, type MenuInstance } from 'element-plus'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
+import MailFolderMenu from '@/components/mail/MailFolderMenu.vue'
 import type { Component } from 'vue'
 
 interface MenuItem {
@@ -39,6 +41,7 @@ const GROUPS: MenuGroup[] = [
       { path: '/system/users', labelKey: 'route.users', adminOnly: true, icon: User },
       { path: '/system/roles', labelKey: 'route.roles', adminOnly: true, icon: UserFilled },
       { path: '/system/settings', labelKey: 'route.settings', adminOnly: true, icon: Setting },
+      { path: '/system/mail-reject-rules', labelKey: 'route.mailRejectRules', adminOnly: true, icon: Message },
       { path: '/system/ops', labelKey: 'route.ops', adminOnly: true, icon: Odometer },
       { path: '/system/audit', labelKey: 'route.operationAudit', adminOnly: true, icon: Document },
       { path: '/system/key-tools', labelKey: 'route.keyTools', adminOnly: true, icon: Key },
@@ -47,9 +50,7 @@ const GROUPS: MenuGroup[] = [
   },
 ]
 
-const TOP_ITEMS: MenuItem[] = [
-  { path: '/welcome', labelKey: 'route.welcome', icon: HomeFilled },
-]
+const TOP_ITEMS: MenuItem[] = [{ path: '/welcome', labelKey: 'route.welcome', icon: HomeFilled }]
 
 const { t } = useI18n()
 const route = useRoute()
@@ -67,20 +68,45 @@ const visibleGroups = computed(() =>
 
 const visibleTopItems = computed(() => visible(TOP_ITEMS))
 
-const openedGroups = computed(() =>
-  visibleGroups.value
+/**
+ * 菜单高亮的索引：邮件页按文件夹走查询参数（/mail?folder=inbox），
+ * 其余页面用路径。
+ */
+const activeIndex = computed(() => {
+  if (route.path !== '/mail') return route.path
+  const folder = typeof route.query.folder === 'string' && route.query.folder !== ''
+    ? route.query.folder
+    : 'inbox'
+  return `/mail?folder=${folder}`
+})
+
+const openedGroups = computed(() => {
+  const keys = visibleGroups.value
     .filter((group) => group.items.some((item) => item.path === route.path))
-    .map((group) => group.labelKey),
+    .map((group) => group.labelKey)
+  keys.push('/mail')
+  return keys
+})
+
+const menuRef = ref<MenuInstance>()
+
+// default-openeds 只在初始化时生效：从别的页面跳到邮件页时，邮件子菜单要手动展开。
+watch(
+  () => route.path,
+  (path) => {
+    if (path === '/mail' || path === '/mail/reject-rules') menuRef.value?.open('/mail')
+  },
 )
 </script>
 
 <template>
   <aside class="app-sidebar">
-    <ElMenu :default-active="route.path" :default-openeds="openedGroups" router>
+    <ElMenu ref="menuRef" :default-active="activeIndex" :default-openeds="openedGroups" router>
       <ElMenuItem v-for="item in visibleTopItems" :key="item.path" :index="item.path">
         <el-icon><component :is="item.icon" /></el-icon>
         <span class="app-sidebar__label" :title="t(item.labelKey)">{{ t(item.labelKey) }}</span>
       </ElMenuItem>
+      <MailFolderMenu />
       <ElSubMenu v-for="group in visibleGroups" :key="group.labelKey" :index="group.labelKey">
         <template #title>
           <el-icon><component :is="group.icon" /></el-icon>

@@ -29,7 +29,12 @@ var logicalTables = map[string]bool{
 	"system_settings": true, "files": true, "file_contents": true,
 	"storage_migration_runs": true, "file_migration_staging": true,
 	"site_icon": true, "operation_audits": true, "ops_metric_samples": true,
-	"schema_migrations": true,
+	"mail_messages": true, "mail_message_recipients": true,
+	"mail_attachments": true, "mail_folders": true, "mail_rules": true,
+	"mail_reject_rules":      true,
+	"mail_user_reject_rules": true,
+	"mail_user_settings":     true,
+	"schema_migrations":      true,
 }
 
 // 把 SQL 里独立成词的逻辑表名改写成 prefix+表名；只改普通文本标识符，

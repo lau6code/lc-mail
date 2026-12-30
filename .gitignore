@@ -3,7 +3,7 @@
 /apps/web/dist/
 /apps/web/node_modules/
 # go build ./... 在模块目录下的默认输出
-/apps/api/lc-base
+/apps/api/lc-mail
 
 # 前端产物嵌入目录：真实产物不入库，只留占位文件
 # （go:embed 要求目录非空，占位文件不能删）

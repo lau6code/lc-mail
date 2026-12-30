@@ -1,8 +1,8 @@
 package webapp
 
 import (
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
 )
 
 type SetupDatabaseRequest struct {
@@ -156,5 +156,65 @@ func (r SetupMailRequest) MailInput() servicesegment.MailInput {
 		SMTPUsername: r.SMTPUsername,
 		SMTPSecurity: r.SMTPSecurity,
 		FromAddress:  r.FromAddress,
+	}
+}
+
+// 向导的邮件服务域段：收信域名与端口、外发方式与中继、DKIM 签名、证书路径。
+// 与 SetupMailRequest（出站发信通道）是两回事。
+type SetupMailServerRequest struct {
+	Domains         []string `json:"domains"`
+	SMTPPort        int      `json:"smtp_port"`
+	MaxMessageBytes int      `json:"max_message_bytes"`
+	MaxRecipients   int      `json:"max_recipients"`
+	SpamFilterLevel int      `json:"spam_filter_level"`
+	SubmissionPort  int      `json:"submission_port"`
+	SMTPSPort       int      `json:"smtps_port"`
+	IMAPPort        int      `json:"imap_port"`
+	POP3Port        int      `json:"pop3_port"`
+	POP3SPort       int      `json:"pop3s_port"`
+	OutboundMode    string   `json:"outbound_mode"`
+	RelayHost       string   `json:"relay_host"`
+	RelayPort       int      `json:"relay_port"`
+	RelayUsername   string   `json:"relay_username"`
+	// nil = 没填（保留当前值）。
+	RelayPassword *string `json:"relay_password"`
+	// 与 relay_password 二选一：放行哪一种由口令传输模式闸门决定。
+	RelayPasswordEnvelope *crypto.PasswordEnvelope `json:"relay_password_envelope"`
+	RelaySecurity         string                   `json:"relay_security"`
+	PlaintextFallback     bool                     `json:"plaintext_fallback"`
+	DKIMSelector          string                   `json:"dkim_selector"`
+	// CertificateMode 是证书取得方式：空串（自己放证书）、http。
+	CertificateMode string `json:"certificate_mode"`
+	// nil = 没填（保留当前值）。
+	DKIMPrivateKey *string `json:"dkim_private_key"`
+	// 与 dkim_private_key 二选一：放行哪一种由口令传输模式闸门决定。
+	DKIMPrivateKeyEnvelope *crypto.PasswordEnvelope `json:"dkim_private_key_envelope"`
+	TLSCert                string                   `json:"tls_cert"`
+	TLSKey                 string                   `json:"tls_key"`
+}
+
+// 把请求段翻译成服务层入参；不含两个密文项——明文密文必须先过口令传输模式闸门。
+func (r SetupMailServerRequest) MailServerInput() servicesegment.MailServerInput {
+	return servicesegment.MailServerInput{
+		Domains:           r.Domains,
+		SMTPPort:          r.SMTPPort,
+		MaxMessageBytes:   r.MaxMessageBytes,
+		MaxRecipients:     r.MaxRecipients,
+		SpamFilterLevel:   r.SpamFilterLevel,
+		SubmissionPort:    r.SubmissionPort,
+		SMTPSPort:         r.SMTPSPort,
+		IMAPPort:          r.IMAPPort,
+		POP3Port:          r.POP3Port,
+		POP3SPort:         r.POP3SPort,
+		OutboundMode:      r.OutboundMode,
+		RelayHost:         r.RelayHost,
+		RelayPort:         r.RelayPort,
+		RelayUsername:     r.RelayUsername,
+		RelaySecurity:     r.RelaySecurity,
+		PlaintextFallback: r.PlaintextFallback,
+		DKIMSelector:      r.DKIMSelector,
+		CertificateMode:   r.CertificateMode,
+		TLSCert:           r.TLSCert,
+		TLSKey:            r.TLSKey,
 	}
 }

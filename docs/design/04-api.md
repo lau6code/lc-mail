@@ -1,8 +1,8 @@
-# 07 · HTTP API
+# 04 · HTTP API
 
 本文是端点契约的**唯一清单**：路径、权限、请求/响应形状、错误码。
-规则与理由在各自的主题文档里（认证 [04-auth.md](./04-auth.md)、存储 [05-storage.md](./05-storage.md)、
-设置 [06-settings.md](./06-settings.md)、运维 [08-ops.md](./08-ops.md)），这里只链接不展开。
+规则与理由在各自的主题文档里（认证 [03-auth.md](./03-auth.md)、存储 [02-platform.md](./02-platform.md)、
+设置 [02-platform.md](./02-platform.md)、运维 [02-platform.md](./02-platform.md)），这里只链接不展开。
 
 | 主题 | 节 |
 |---|---|
@@ -29,20 +29,25 @@
 {
   "error": {
     "code": "invalid_credentials",
-    "message": "用户名或密码错误"
+    "message": "用户名或密码错误",
+    "details": { "field": "old_password" }
   }
 }
 ```
 
 `code` 是**机器可读**的稳定标识（前端据此分支，不解析 message）；
-`message` 是**人类可读**的文案（后端给默认文案，前端可用 code 覆盖成语言包里的说法）。
+`message` 是**人类可读**的文案（后端给默认文案，前端可用 code 覆盖成语言包里的说法）；
+`details` 是**可选**的附加信息（`omitempty`，没有就不出现），
+形状由具体错误码决定——例如改密时的 `old_password_mismatch` 带出错的字段，
+`mail_delivery_failed` 带 `details.id` 与 `details.delivery`，
+`mail_recall_not_possible` 带逐个收件人的撤回结果。
 
 - 认证：`Authorization: Bearer lc_xxx`（用户令牌）或会话 Cookie。
-- 时间统一 unix **秒**（口令信封里的 `ts` 是毫秒，见 [04-auth.md](./04-auth.md)）。
+- 时间统一 unix **秒**（口令信封里的 `ts` 是毫秒，见 [03-auth.md](./03-auth.md)）。
 
 ⚠️ 各端点表格里的「权限」列只说**角色**（登录 / 管理员）。
 用**令牌**鉴权时还要过**范围**这一关：只读令牌只能调用
-[04-auth.md](./04-auth.md) §7.6 的白名单端点，其余一律 `403 token_readonly`。
+[03-auth.md](./03-auth.md) §1.7.6 的白名单端点，其余一律 `403 token_readonly`。
 会话 Cookie 不分范围。
 
 ### 1.1 状态码
@@ -51,13 +56,22 @@
 |---|---|
 | `200` | 成功 |
 | `201` | 创建成功 |
+| `204` | 成功且没有响应体（删除、标记已读等） |
 | `400` | 参数不合法 / 信封损坏 |
 | `401` | 未登录 / 凭据无效 |
 | `403` | 已登录但权限不足 |
 | `404` | 资源不存在 |
-| `409` | 冲突（已初始化、重复的用户名、LDAP 用户改本地口令） |
+| `405` | 方法不允许（路径存在但方法不对） |
+| `409` | 冲突（已初始化、重复的用户名、LDAP 用户改本地口令、初始化未完成） |
 | `413` | 文件过大 |
 | `500` | 服务端错误 |
+| `502` | 上游投递失败（外发邮件没送出去） |
+| `503` | 依赖的服务暂时不可用（会话、缓存、数据库、邮件服务未接线） |
+| `504` | 请求处理超时 |
+
+⚠️ **初始化没做完之前，`/api/v1/*` 一律 `409` + `setup_required`**：
+向导端点（`/setup/*`）是初始化期唯一的入口，其余端点全部关着。
+`setup_required` 与「已初始化过」的 `setup_already_done` 是两回事：前者是没初始化完，后者是初始化完了又来一次。
 
 ⚠️ **鉴权失败不区分细节**：**同一类**失败里，「用户不存在」/「密码错误」/「账号已禁用」/
 「令牌过期」对外是**同一个 401 + 同一句文案 + 同一个 code**。区分它们等于开放账号枚举接口。
@@ -90,7 +104,7 @@
 
 ## 3. Setup
 
-见 [02-setup.md](./02-setup.md)。端点清单：
+见 [02-platform.md](./02-platform.md)。端点清单：
 
 ```
 GET  /setup/status
@@ -103,7 +117,15 @@ POST /setup/test/mail
 GET  /setup/database
 GET  /setup/storage
 GET  /setup/mail
+GET  /setup/mail-server
+GET  /setup/mail-server/dns
+POST /setup/mail-server/dkim
+POST /setup/mail-server/certificate
+GET  /setup/mail-server/certificate/{id}
 ```
+
+另有公开的 ACME 挑战端点 `GET /.well-known/acme-challenge/{token}`：
+签发机构来取 HTTP-01 挑战的应答内容，不带本实例的任何凭证（见 [05-mail.md](./05-mail.md) §8.3）。
 
 ### 3.1 `POST /setup`
 
@@ -155,7 +177,7 @@ GET  /setup/mail
 
 ⚠️ `admin_password` **接受四种形态**：明文字符串、`admin_password` 里的信封对象、
 顶层 `envelope` 对象、顶层平铺的 `kid`/`epk`/`nonce`/`ct`；放行哪一种由
-`password_transport.mode` 闸门决定（见 [02-setup.md](./02-setup.md) §5.6）。
+`password_transport.mode` 闸门决定（见 [02-platform.md](./02-platform.md) §1.5.7）。
 
 ⚠️ **四段是包一层的对象**（`database` / `cache` / `storage` / `ldap` 各自一个对象）；
 四个**测试端点**则是把段字段**平铺在请求体顶层**（见 §3.2–§3.4）。两边形状不一样，别照抄。
@@ -177,6 +199,27 @@ GET  /setup/mail
 
 ⚠️ `ldap` 段里的 `test_username` / `password` / `envelope` 属于**测试端点**，
 `POST /setup` **忽略**它们。
+
+响应（`200`）：
+
+```jsonc
+{
+  "initialized": true,
+  "admin_username": "admin",
+  "admin_user_id": 1,
+  "ignored_env_pinned": [],
+  "yaml_path": "/data/application.yaml",
+  "database_driver": "sqlite",
+  "cache_driver": "local",
+  "storage_driver": "local",
+  "ldap_enabled": false,
+  "restarting": true   // 实例会退出并由容器编排重新拉起
+}
+```
+
+⚠️ `restarting` 恒为 `true`：提交后实例自己退出重启，邮件服务端口与换库后的连接
+只有重启才起来（见 [02-platform.md](./02-platform.md) §1.7.4）。前端在提交成功后轮询
+`GET /readyz`，探测恢复即整页跳转登录页。重启能力没接线时该端点直接回 `500 internal_error`，不提交。
 
 ### 3.2 `POST /setup/test/{database,cache}`
 
@@ -280,7 +323,7 @@ GET  /setup/mail
   "kid": "pk-9xK2mQ7vR3nT5wY",
   "alg": "X25519-HKDF-SHA256-AESGCM",
   "x25519_pub": "base64url 无填充",
-  "mode": "required",         // password_transport.mode，见 04-auth.md §5.5
+  "mode": "required",         // password_transport.mode，见 03-auth.md §1.9.7
   "password_reset_available": true   // 邮件重置口令是否可用，见 §4.9
 }
 ```
@@ -290,6 +333,8 @@ GET  /setup/mail
 `mode=plaintext` 时客户端要**明确报错**并提示去设置页改模式，不许悄悄发明文。
 
 ### 4.2 `POST /api/v1/auth/login`
+
+⚠️ 端点挂在 `requireSetupDone` 上：初始化没做完时回 `409` + `setup_required`。
 
 ```jsonc
 // 加密信封（preferred）
@@ -331,7 +376,7 @@ GET  /setup/mail
 `created_by` / `updated_by` 是**操作者 user_id**（可空，无操作者时为 `null`），
 `created_by_name` / `updated_by_name` 是仓储层 JOIN `users` 带出的用户名（操作者被删后为空串）。
 **设置项视图是例外**——它只带 `updated_at` / `updated_by` / `updated_by_name`，
-不带 `created_*`（见 §7 与 [06-settings.md](./06-settings.md) §3.1）。
+不带 `created_*`（见 §7 与 [02-platform.md](./02-platform.md) §4.3.1）。
 
 会话 Cookie 由响应头 `Set-Cookie` 带上；登录后任意请求的 JWT 剩余有效期低于 `core.jwt_renew_threshold_seconds` 时，响应也会用 `Set-Cookie` 写回续签后的新 token。
 
@@ -350,22 +395,38 @@ GET  /setup/mail
 **自助改密**。只需要登录，不需要管理员权限。
 
 ```jsonc
+// 加密信封（password_transport.mode=required）
 {
   "envelope": { "kid": "…", "epk": "…", "nonce": "…", "ct": "…" }
+}
+
+// 明文（仅 password_transport.mode=plaintext）
+{
+  "password": "…",
+  "old_password": "…"
 }
 ```
 
 信封明文里同时有 `password`（新口令）与 `old_password`（旧口令）。
+`required` 模式下只收信封，`plaintext` 模式下只收明文，两种形态都不许混用、不许降级。
+
+成功回 `200`：
+
+```jsonc
+{ "revoked_tokens": 3 }
+```
+
+`revoked_tokens` 是这次改密连带吊销的令牌数。
 
 | 情况 | 结果 |
 |---|---|
-| 旧口令不对 | `401` + `old_password_mismatch` |
+| 旧口令不对 | `400` + `old_password_mismatch` |
 | 账号是 LDAP | `409` + `password_not_local` |
-| 新口令不合规 | `400`（合规口径见 [04-auth.md](./04-auth.md) §9.1） |
+| 新口令不合规 | `400`（合规口径见 [03-auth.md](./03-auth.md) §1.9.1） |
 | 口令已改，但会话或令牌没能全部失效 | `500` + `password_changed_revoke_failed` |
 
 改密成功后**吊销该用户的所有令牌**（旧凭据不该在改密后继续可用），
-并从该用户的会话密钥包里删掉全部会话密钥（[04-auth.md](./04-auth.md) §6.5）。
+并从该用户的会话密钥包里删掉全部会话密钥（[03-auth.md](./03-auth.md) §1.6.5）。
 
 ⚠️ `password_changed_revoke_failed` 是新口令**已经生效**之后的失败：用户不该以为口令没改成功而去重试，
 所以它必须与「改密失败」分开报。鉴权守卫放行时它同样适用于邮件重置口令（§4.9）。
@@ -423,10 +484,13 @@ GET  /setup/mail
 | 不传 `scope`，或传的不是这两个值之一 | `400` + `invalid_token_scope` |
 | 只读令牌调用白名单之外的端点 | `403` + `token_readonly` |
 
-只读令牌能调用哪些端点、守卫怎么挂，见 [04-auth.md](./04-auth.md) §7.6。
+只读令牌能调用哪些端点、守卫怎么挂，见 [03-auth.md](./03-auth.md) §1.7.6。
 
 ⚠️ `PATCH /api/v1/auth/tokens/{id}` **只改失效时间**，不接受 `scope` ——
 要换类型只能吊销重建。
+
+用户令牌可以直接收发邮件（`/api/v1/mail/*`）：只读令牌读邮件、读写令牌写信与管文件夹。
+用法与示例见 [05-mail.md](./05-mail.md) §8.2。
 
 ### 4.7 头像
 
@@ -460,7 +524,7 @@ Content-Type: image/png
 
 ⚠️ **`GET …/avatar` 必须内联**（不带 `Content-Disposition: attachment`），
 否则 `<img>` 拿到的是下载而不是图片；它回 `Cache-Control: no-store`，换头像后界面不会停在旧图。
-头像字节走文件存储服务（[05-storage.md](./05-storage.md)），换头像时旧文件会被删掉。
+头像字节走文件存储服务（[02-platform.md](./02-platform.md)），换头像时旧文件会被删掉。
 
 ### 4.8 登录二次认证
 
@@ -472,7 +536,7 @@ Content-Type: image/png
 | `POST /api/v1/admin/mail/test` | 管理员 | 发一封测试邮件 |
 | `GET /api/v1/admin/twofactor/impact` | 管理员 | 没有邮箱的用户数（切到邮件模式前看影响面） |
 
-`POST /api/v1/auth/login` 的响应有两种形态（见 [04-auth.md](./04-auth.md) §5.2）：
+`POST /api/v1/auth/login` 的响应有两种形态（见 [03-auth.md](./03-auth.md) §1.5.2）：
 
 ```jsonc
 // 登录成功
@@ -531,7 +595,7 @@ Content-Type: image/png
 
 ### 4.9 邮件重置口令
 
-规则与理由见 [09-password-reset.md](./09-password-reset.md)。两个端点公开（凭邮件验证码，没有登录身份），
+规则与理由见 [03-auth.md](./03-auth.md)。两个端点公开（凭邮件验证码，没有登录身份），
 但要求实例已初始化（`SetupDone`）。
 
 | 端点 | 权限 | 说明 |
@@ -575,21 +639,47 @@ Content-Type: image/png
 | `password_reset_mail_failed` | 502 | 发不出重置邮件：SMTP 配置不完整、服务器故障或收件人被拒（仅请求端点；与账号无关） |
 
 `GET /api/v1/auth/pubkey`（§4.1）的响应增加布尔字段 `password_reset_available`：
-SMTP 主机、发件人地址、传输安全模式都有效（且认证账号配了口令）时为 `true`，前端据此决定是否显示「忘记口令？」入口。
+SMTP 主机、发件人地址、传输安全模式都有效、SMTP 端口在 1..65535 之间（且认证账号配了口令）时为 `true`，前端据此决定是否显示「忘记口令？」入口。
 
 ## 5. 用户管理（管理员）
 
-| 端点 | 权限 | 说明 |
-|---|---|---|
-| `GET /api/v1/users` | 管理员 | 用户列表（分页） |
-| `POST /api/v1/users` | 管理员 | 创建用户 |
-| `GET /api/v1/users/{id}` | 管理员 | 用户详情 |
-| `PATCH /api/v1/users/{id}` | 管理员 | 改显示名 / 邮箱 / 禁用 / 角色 / 二次认证策略 |
-| `DELETE /api/v1/users/{id}` | 管理员 | 删除用户 |
-| `PUT /api/v1/users/{id}/password` | 管理员 | 重置口令（不验旧口令） |
-| `POST /api/v1/users/{id}/mfa/reset` | 管理员 | 重置认证器绑定（同时吊销该用户的会话与令牌） |
-| `POST /api/v1/users/{id}/login-failures/reset` | 管理员 | 重置登录失败计数 |
-| `POST /api/v1/users/{id}/revoke-tokens` | 登录 | 吊销令牌（管理员可吊销任何人，用户可吊销自己） |
+| 端点 | 权限 | 说明 | 响应 |
+|---|---|---|---|
+| `GET /api/v1/users` | 管理员 | 用户列表（分页，支持 `keyword`） | `{items: [], total, page, page_size}` |
+| `POST /api/v1/users` | 管理员 | 创建用户 | 201 用户对象 |
+| `GET /api/v1/users/{id}` | 管理员 | 用户详情 | 用户对象 |
+| `PATCH /api/v1/users/{id}` | 管理员 | 改显示名 / 邮箱 / 禁用 / 角色 / 二次认证策略 | 200 用户对象 |
+| `DELETE /api/v1/users/{id}` | 管理员 | 删除用户 | 204 |
+| `PUT /api/v1/users/{id}/password` | 管理员 | 重置口令（不验旧口令） | 200 `{"reset": true}` |
+| `POST /api/v1/users/{id}/mfa/reset` | 管理员 | 重置认证器绑定（同时吊销该用户的会话与令牌） | 204 |
+| `POST /api/v1/users/{id}/login-failures/reset` | 管理员 | 重置登录失败计数 | 204 |
+| `POST /api/v1/users/{id}/revoke-tokens` | 登录 | 吊销令牌（管理员可吊销任何人，用户可吊销自己） | 200 `{revoked: n}` |
+
+**用户对象**（列表项、详情、创建与改动的响应共用；与 §4.2 的 `user` 同形）：
+
+```jsonc
+{
+  "id": 1,
+  "username": "alice",
+  "display_name": "Alice",
+  "email": "alice@example.com",
+  "source": "local",
+  "disabled": false,
+  "roles": ["admin"],
+  "avatar_file_id": null,
+  "twofa_policy": "",
+  "mfa_bound_at": null,
+  "created_at": 1795835000,
+  "updated_at": 1795835000,
+  "created_by": 1,
+  "created_by_name": "admin",
+  "updated_by": 1,
+  "updated_by_name": "admin"
+}
+```
+
+口令散列与 TOTP 密钥**不出现在任何响应里**（`password_hash` / `mfa_secret` 被序列化层丢弃）。
+列表的每一项在用户对象之外多一个 `login_locked_until`（unix 秒；0 = 未锁定）。
 
 ### 5.1 创建用户
 
@@ -614,9 +704,12 @@ PUT /api/v1/users/{id}/password
 { "password": "••••••••" }
 ```
 
+成功回 `200 {"reset": true}`。
+
 - 只支持**本地**账号。LDAP 账号 → `409` + `password_not_local`。
 - 只支持**非管理员**账号。管理员账号的口令只能由它自己改——
   否则任何一个管理员都能改掉另一个管理员的口令，管理员之间就没有相互约束了。
+  目标是管理员账号 → `409` + `cannot_reset_admin_password`。
 - 重置后吊销该用户所有令牌。
 
 ### 5.3 重置认证器绑定
@@ -636,7 +729,8 @@ POST /api/v1/users/{id}/mfa/reset
 
 - 禁用（`PATCH {"disabled": true}`）：立刻踢下线（删除会话纪元），令牌全部失效，但账号与历史保留。
 - 删除：级联清理 `user_roles` / `user_tokens`；所有表上指向该用户的 `created_by` / `updated_by` 置 NULL，**行保留**（含 `files`）。
-- **不能删除自己**，也不能删除**最后一个**启用的管理员——否则实例会失去管理员。
+- **不能删除自己** → `400` + `cannot_delete_self`；也不能删除**最后一个**启用的管理员
+  （`409` + `last_admin`）——否则实例会失去管理员。
 - **不能禁用或启用自己** → `400` + `cannot_change_own_status`：避免把自己锁在门外。
 
 ### 5.5 改用户
@@ -649,7 +743,7 @@ POST /api/v1/users/{id}/mfa/reset
   `400` + `cannot_change_own_status`。
 - 摘掉**最后一个**启用管理员的 `admin` 角色 → `409` + `last_admin`。
 - `twofa_policy` 取值 `""` / `"mfa"` / `"email"` / `"disabled"`，语义见
-  [04-auth.md](./04-auth.md) §5.1：用户不能自己改二次认证，这一层是管理员对单个用户的强制要求。
+  [03-auth.md](./03-auth.md) §1.5.1：用户不能自己改二次认证，这一层是管理员对单个用户的强制要求。
   - 非法取值 → `400` + `twofa_policy_invalid`。
   - 强制 `email` 但该用户没有邮箱 → `400` + `twofa_policy_email_missing`；
     已强制 `email` 的用户也不许清空邮箱（否则账号被锁在门外）。
@@ -684,7 +778,7 @@ POST /api/v1/users/{id}/login-failures/reset
 
 ## 7. 设置
 
-见 [06-settings.md](./06-settings.md)。
+见 [02-platform.md](./02-platform.md)。
 
 每个设置项视图带 `updated_at` / `updated_by` / `updated_by_name`（不带 `created_*`）：
 `updated_by` 是操作者 **user_id**，用户名在 `updated_by_name`。
@@ -714,7 +808,7 @@ POST  /api/v1/config/rollback
 
 站点图标（浏览器标签页 / 书签的图标）**不是设置项**：它是二进制资源，没有
 「默认值 / 环境变量 / 生效级别」那套语义，因此不进 `system_settings` 表，
-也不在设置项清单里（见 [06-settings.md](./06-settings.md) §2.4）。
+也不在设置项清单里（见 [02-platform.md](./02-platform.md) §4.2.5）。
 
 | 端点 | 权限 | 说明 |
 |---|---|---|
@@ -779,7 +873,7 @@ SVG 单独判定（`http.DetectContentType` 认不出 SVG），且响应带
 
 ## 8. 文件
 
-见 [05-storage.md](./05-storage.md)。
+见 [02-platform.md](./02-platform.md)。
 
 ⚠️ **文件是管理员的功能**：下列端点一律要 `admin` 角色，普通用户 403。
 
@@ -812,6 +906,9 @@ DELETE /api/v1/files/{id}            删除
 ⚠️ **分页参数有上限**：`page >= 1`、`1 <= page_size <= 200`。
 超出上限**报错**，不静默截断——请求 1000 条却只给 200 条，
 调用方按 `total` 翻页会算错页码，没人知道发生过。
+
+⚠️ **重复上传同一份文件不新建**：`POST /api/v1/files` 命中已有内容时返回原来那个文件的 id，
+不写第二份字节，也不建第二行（判定口径见 [02-platform.md](./02-platform.md) §3.4.5）。
 
 ## 9. 存储管理（管理员）
 
@@ -846,7 +943,7 @@ GET  /api/v1/admin/storage/status           当前后端、local 根目录与文
 ```
 
 S3 两把钥匙必须放加密信封（绑定标识 `storage-migrate:storage.s3.access_key` /
-`storage-migrate:storage.s3.secret_key`，见 [05-storage.md](./05-storage.md) §5.2）；
+`storage-migrate:storage.s3.secret_key`，见 [02-platform.md](./02-platform.md) §3.5.2）；
 明文 `access_key` / `secret_key` 或只给一个信封都回 `400 invalid_request`。
 
 `test-target` 的请求与 `migrate` 的 `s3` 段同形，通过回 `200 {"ok": true}`；
@@ -872,8 +969,9 @@ S3 两把钥匙必须放加密信封（绑定标识 `storage-migrate:storage.s3.
 
 ⚠️ **新口令走加密信封，不走明文**：
 新口令用服务端公钥加密（X25519 + HKDF-SHA256 + AES-256-GCM，
-与登录口令同一套协议，见 [04-auth.md](./04-auth.md) §5.1），
-请求里只有信封。**明文不经过网络**，也不进服务端日志。
+与登录口令同一套协议，见 [03-auth.md](./03-auth.md) §1.9.2），
+`required` 模式下请求里只有信封；`plaintext` 模式下才收明文字段。
+**明文不经过网络**（`required` 模式下），也不进服务端日志。
 
 ```
 GET  /api/v1/admin/credentials/targets              列出可改写的目标
@@ -997,7 +1095,7 @@ POST /api/v1/admin/credentials/migrate-data/storage  把文件对象复制一份
 - `password_envelope` **可选**：不给 = 沿用现口令（换用户名的常见场景）。
   给了就用它解出新口令——明文同样不经过网络。
 - 口令与其它连接参数一起写进备份：口令仍是 `enc:v1:` 密文落盘，
-  用户名等连接参数是明文（它们不是秘密，见 [06-settings.md](./06-settings.md) §3.3）。
+  用户名等连接参数是明文（它们不是秘密，见 [02-platform.md](./02-platform.md) §4.3.3）。
 - 探测用**这组候选参数**建连 + ping，不跑迁移：这里只回答
   「连得上吗、认证过不过」。
 
@@ -1214,9 +1312,9 @@ LDAP 认证配置包含启用开关、目录地址、DC、用户名模板、Star
 ### 10.6 设置表里已有值的键（`warnings`）
 
 Redis / 对象存储 / 邮件 / LDAP / 数据库的连接参数**同时也是设置项**
-（见 [06-settings.md](./06-settings.md) §2），用户在设置页改过就会在设置表里留下行。
+（见 [02-platform.md](./02-platform.md) §4.2），用户在设置页改过就会在设置表里留下行。
 
-⚠️ 回滚会**清掉这五段的表行**（见 [06-settings.md](./06-settings.md) §5），
+⚠️ 回滚会**清掉这五段的表行**（见 [02-platform.md](./02-platform.md) §4.5），
 所以写进备份配置的值回滚后**会生效**——代价是设置页里这几段的改动同时被丢掉。
 
 ⚠️ 服务端把"设置表里已有值"的键名列在响应的 `warnings` 里，界面要显示出来：
@@ -1349,7 +1447,7 @@ POST /api/v1/admin/ops/restart                   重启实例
 ```jsonc
 {
   "files": [
-    { "name": "lc-base.2026-01-02.log", "size_bytes": 20480, "modified_at": 1797316800 }
+    { "name": "lc-mail.2026-01-02.log", "size_bytes": 20480, "modified_at": 1797316800 }
   ],
   "enabled": true
 }
@@ -1402,13 +1500,14 @@ requestTimeout     请求总时长上限（长连接例外，见下）
 SSE 日志流监听的是去掉这层 deadline 的父 context——超时到点（`DeadlineExceeded`）
 不结束连接，客户端断开（`Canceled`）才结束。
 
-`withSession` 在**任何**时候都不返回错误——它只是把「当前用户是谁」放进 context。
-未登录由 `requireLogin` 决定要不要拦。
+`withSession` 把「当前用户是谁」放进 context：解析不出身份但没报错时按**未登录**处理，
+由 `requireLogin` 决定要不要拦。但**身份解析本身出错**（会话服务、缓存、数据库不可用）时
+它回 `503` + `service_unavailable`——那不是「没登录」，是「问不出来」，不能放行也不能报成 401。
 
 令牌范围守卫（`allowReadOnlyToken` / `requireReadWriteToken`）排在鉴权**之后**：
-未登录的调用方先拿到 `401`，而不是 `403`。范围语义见 [04-auth.md](./04-auth.md) §7.6。
+未登录的调用方先拿到 `401`，而不是 `403`。范围语义见 [03-auth.md](./03-auth.md) §1.7.6。
 
-这样公开端点（`/healthz`、`/setup/status`、口令公钥）不会因为认证解析失败而 500。
+这样公开端点（`/healthz`、`/setup/status`、口令公钥）不会因为没有会话而 401。
 
 ## 13. 操作审计（管理员）
 

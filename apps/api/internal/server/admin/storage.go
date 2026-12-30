@@ -4,11 +4,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/server/webapp"
-	servicecredentials "github.com/lau6code/lc-base/apps/api/internal/service/credentials"
-	servicesegment "github.com/lau6code/lc-base/apps/api/internal/service/segment"
-	"github.com/lau6code/lc-base/apps/api/internal/storage"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/server/webapp"
+	servicecredentials "github.com/lau6code/lc-mail/apps/api/internal/service/credentials"
+	servicesegment "github.com/lau6code/lc-mail/apps/api/internal/service/segment"
+	"github.com/lau6code/lc-mail/apps/api/internal/storage"
 )
 
 // 存储迁移 S3 凭据的绑定标识（信封的 username，参与 HKDF 派生）；与前端 storage.ts 的常量逐字一致。

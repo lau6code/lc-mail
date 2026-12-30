@@ -299,6 +299,14 @@ body {
   box-shadow: var(--app-shadow-sm);
 }
 
+/**
+ * 封边：面板左沿的青色封口线。
+ * 邮件页用它把「一封信 / 一张投递单」从普通面板里区分出来。
+ */
+.app-seam {
+  border-left: 3px solid var(--app-signal);
+}
+
 /** 小标签（eyebrow）：等宽字体 + 大写 + 字距，用来标出区块类别。 */
 .app-eyebrow {
   display: block;

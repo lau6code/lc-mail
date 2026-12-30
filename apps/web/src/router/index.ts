@@ -39,9 +39,7 @@ export const router = createRouter({
     },
     {
       path: '/',
-      name: 'home',
-      component: () => import('@/views/WelcomeView.vue'),
-      meta: { requiresAuth: true, titleKey: 'route.welcome' },
+      redirect: { name: 'welcome' },
     },
     {
       path: '/system/roles',
@@ -54,6 +52,12 @@ export const router = createRouter({
       name: 'settings',
       component: () => import('@/views/admin/SettingsView.vue'),
       meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'route.settings' },
+    },
+    {
+      path: '/system/mail-reject-rules',
+      name: 'mail-reject-rules',
+      component: () => import('@/views/admin/RejectRulesView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'route.mailRejectRules' },
     },
     {
       path: '/system/ops',
@@ -80,8 +84,38 @@ export const router = createRouter({
       meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'route.files' },
     },
     {
+      path: '/mail',
+      name: 'mail-inbox',
+      component: () => import('@/views/mail/InboxView.vue'),
+      meta: { requiresAuth: true, titleKey: 'route.mailInbox' },
+    },
+    {
+      path: '/mail/compose',
+      name: 'mail-compose',
+      component: () => import('@/views/mail/ComposeView.vue'),
+      meta: { requiresAuth: true, titleKey: 'route.mailCompose' },
+    },
+    {
+      path: '/mail/message/:id',
+      name: 'mail-message',
+      component: () => import('@/views/mail/MessageDetailView.vue'),
+      meta: { requiresAuth: true, titleKey: 'route.mailMessage' },
+    },
+    {
+      path: '/mail/rules',
+      name: 'mail-rules',
+      component: () => import('@/views/mail/RulesView.vue'),
+      meta: { requiresAuth: true, titleKey: 'route.mailRules' },
+    },
+    {
+      path: '/mail/reject-rules',
+      name: 'mail-user-reject-rules',
+      component: () => import('@/views/mail/RejectRulesView.vue'),
+      meta: { requiresAuth: true, titleKey: 'route.mailUserRejectRules' },
+    },
+    {
       path: '/:pathMatch(.*)*',
-      redirect: '/',
+      redirect: { name: 'welcome' },
     },
   ],
 })
@@ -115,15 +149,11 @@ router.beforeEach(async (to) => {
   if (to.meta.requiresAuth && !auth.user) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
-  // 普通用户不能送去 '/system/users'，否则无限重定向。
-  if (to.path === '/' && auth.isAdmin) {
-    return { name: 'users' }
-  }
   if (to.meta.requiresAdmin && !auth.isAdmin) {
     return { name: 'welcome' }
   }
   if (to.name === 'login' && auth.user) {
-    return { name: 'users' }
+    return { name: 'welcome' }
   }
   return true
 })

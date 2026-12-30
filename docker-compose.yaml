@@ -1,5 +1,5 @@
 services:
-  lc-base:
+  lc-mail:
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -7,12 +7,20 @@ services:
       args:
         GOPROXY: "https://goproxy.cn,direct"
         VERSION: "v1.0.0"
-        DOCS_URL: "https://base.docs.lau6code.com"
-    image: cr.lau6code.com/lau6code/lc-base:v1.0.0
-    container_name: lc-base
+        DOCS_URL: "https://mail.docs.lau6code.com"
+    image: cr.lau6code.com/lau6code/lc-mail:v1.0.0
+    container_name: lc-mail
     restart: unless-stopped
     ports:
-      - "8083:8082"
+      - "8082:8082"           # Web / API；宿主机端口按实际改左侧
+      # 邮件服务端口：收信 25、SMTPS 提交 465、提交 587、IMAP 993、POP3 110、POP3S 995。
+      # 宿主机已被占用时注释掉对应行，或改成别的宿主端口。
+      - "25:25"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+      - "110:110"
+      - "995:995"
     # environment:
       # 注意：生产环境把 public_url 改成实际对外地址。
       # LC_PUBLIC_URL: "http://localhost:8082"

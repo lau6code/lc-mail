@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -23,11 +25,27 @@ var liveTables = []string{
 	"file_migration_staging",
 	"site_icon",
 	"operation_audits",
+	"mail_messages",
+	"mail_message_recipients",
+	"mail_attachments",
+	"mail_folders",
+	"mail_rules",
+	"mail_reject_rules",
+	"mail_user_reject_rules",
+	"mail_user_settings",
 }
 
 // liveDropOrder 按子表在前清表，否则外键依赖会报错。
 var liveDropOrder = []string{
 	"operation_audits",
+	"mail_rules",
+	"mail_reject_rules",
+	"mail_user_reject_rules",
+	"mail_user_settings",
+	"mail_attachments",
+	"mail_message_recipients",
+	"mail_folders",
+	"mail_messages",
 	"file_migration_staging",
 	"file_contents",
 	"site_icon",
@@ -49,26 +67,45 @@ func liveDropSQL(driver, tbl string) string {
 	return "DROP TABLE IF EXISTS " + tbl
 }
 
-// liveOldDSNVars 是没人读的旧 DSN 变量名；设了会让实库验证静默跳过，这里显式拦下让它响亮失败。
-var liveOldDSNVars = []string{
-	"LC_LIVE_POSTGRES_DSN", "LC_LIVE_MYSQL_DSN",
-	"LB_LIVE_POSTGRES_DSN", "LB_LIVE_MYSQL_DSN",
-	"LAU6_LIVE_POSTGRES_DSN", "LAU6_LIVE_MYSQL_DSN",
-}
+// liveEnvParams 是实库验证逐项读取的变量名，不拼 DSN。
+var liveEnvParams = []string{"HOST", "PORT", "USER", "PASSWORD", "NAME"}
 
 // liveDialects 是实库验证的方言清单：逐项读 <前缀>_HOST 等，不拼 DSN。
 var liveDialects = []struct {
 	name   string
 	prefix string
 }{
-	{name: "postgres", prefix: "LAU6_LIVE_POSTGRES"},
-	{name: "mysql", prefix: "LAU6_LIVE_MYSQL"},
+	{name: "postgres", prefix: "LC_LIVE_POSTGRES"},
+	{name: "mysql", prefix: "LC_LIVE_MYSQL"},
 }
 
 // liveCanonicalPrefix 是规范前缀，与 liveDialects 的 prefix 故意独立：读参数的前缀被改名时，规范前缀在位却跳过 → 响亮失败。
 var liveCanonicalPrefix = map[string]string{
-	"postgres": "LAU6_LIVE_POSTGRES",
-	"mysql":    "LAU6_LIVE_MYSQL",
+	"postgres": "LC_LIVE_POSTGRES",
+	"mysql":    "LC_LIVE_MYSQL",
+}
+
+// liveStaleEnvVars 找出形如 *_LIVE_POSTGRES_* / *_LIVE_MYSQL_* 却没人读的变量：设了它实库验证会静默跳过（配了等于没配）。
+func liveStaleEnvVars() []string {
+	accepted := map[string]struct{}{}
+	for _, prefix := range liveCanonicalPrefix {
+		for _, param := range liveEnvParams {
+			accepted[prefix+"_"+param] = struct{}{}
+		}
+	}
+	var out []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !strings.Contains(name, "_LIVE_POSTGRES") && !strings.Contains(name, "_LIVE_MYSQL") {
+			continue
+		}
+		if _, ok := accepted[name]; ok {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // liveTargetFromEnv 从环境变量读连接参数：第二个返回值只看 <前缀>_HOST 在不在；在位却留空交给 Validate 报错（填错不是没配）。
@@ -86,13 +123,11 @@ func liveTargetFromEnv(dialect, prefix string) (Target, bool) {
 }
 
 // TestLiveDialects 是实库验证：给了连接参数就真跑迁移，没配跳过，配了失败不吞错误；
-// 变量必须用 LAU6_LIVE_ 前缀，不能用 LC_（配置层保留前缀）。
+// 变量用 LC_LIVE_ 前缀，运行时对该前缀放行（只有 go test 读它）。
 func TestLiveDialects(t *testing.T) {
-	for _, old := range liveOldDSNVars {
-		if _, ok := os.LookupEnv(old); ok {
-			t.Fatalf("环境变量 %s 已经没人读了：设了它实库验证会静默跳过（配了等于没配），请改用 %s_HOST / %s_HOST",
-				old, liveCanonicalPrefix["postgres"], liveCanonicalPrefix["mysql"])
-		}
+	for _, stale := range liveStaleEnvVars() {
+		t.Fatalf("环境变量 %s 已经没人读了：设了它实库验证会静默跳过（配了等于没配），请改用 %s_HOST / %s_HOST",
+			stale, liveCanonicalPrefix["postgres"], liveCanonicalPrefix["mysql"])
 	}
 	for _, d := range liveDialects {
 		t.Run(d.name, func(t *testing.T) {
@@ -128,14 +163,14 @@ func liveSkipGuard(dialect, canonicalPrefix string) error {
 
 // TestLiveSkipGuard 验守卫本身：规范变量在位却跳过必须失败，否则规则被改弱也没人看得出来。
 func TestLiveSkipGuard(t *testing.T) {
-	const canonical = "LAU6_LIVE_POSTGRES"
+	const canonical = "LC_LIVE_POSTGRES"
 	t.Setenv(canonical+"_HOST", "127.0.0.1")
 
 	if err := liveSkipGuard("postgres", canonical); err == nil {
 		t.Error("规范变量在位时，跳过实库验证必须报错（配了等于没配）")
 	}
 	// 没人设规范变量时跳过是正常的（CI 上没有这两个库）。
-	if err := liveSkipGuard("postgres", "LAU6_LIVE_NOT_SET_FOR_TEST"); err != nil {
+	if err := liveSkipGuard("postgres", "LC_LIVE_NOT_SET_FOR_TEST"); err != nil {
 		t.Errorf("没人设规范变量时不该报错: %v", err)
 	}
 }

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lau6code/lc-base/apps/api/internal/crypto"
-	"github.com/lau6code/lc-base/apps/api/internal/ldap"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
+	"github.com/lau6code/lc-mail/apps/api/internal/crypto"
+	"github.com/lau6code/lc-mail/apps/api/internal/ldap"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
 )
 
 // WriteLDAPProbeError 把 LDAP 认证测试的失败分成四类（凭据无效 / 目录不可达 / 配置不合法 / 其余失败），各回各的错误码。

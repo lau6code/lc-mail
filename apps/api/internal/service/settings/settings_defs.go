@@ -1,6 +1,8 @@
 package settings
 
-import "github.com/lau6code/lc-base/apps/api/internal/config"
+import (
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+)
 
 // i64 返回指针；Min/Max 无限制时必须是 nil，0 会变成下限 0。
 func i64(v int64) *int64 { return &v }
@@ -26,6 +28,7 @@ func AllSettingDefs() []SettingDef {
 	defs = append(defs, databaseSettingDefs()...)
 	defs = append(defs, twoFactorSettingDefs()...)
 	defs = append(defs, mailSettingDefs()...)
+	defs = append(defs, mailServerSettingDefs()...)
 	defs = append(defs, opsSettingDefs()...)
 	for i := range defs {
 		defs[i].EnvVar = config.EnvVarFor(defs[i].YAMLPath)
@@ -36,7 +39,7 @@ func AllSettingDefs() []SettingDef {
 func coreSettingDefs() []SettingDef {
 	return []SettingDef{
 		{
-			Key: "core.system_title", Type: "string", Default: "lc-base",
+			Key: "core.system_title", Type: "string", Default: "lc-mail",
 			YAMLPath: []string{"core", "system_title"},
 			Tier:     TierHot, Editable: true,
 			Description: "界面上显示的系统标题（顶栏品牌、浏览器标签页标题）",
@@ -164,7 +167,7 @@ func loggingSettingDefs() []SettingDef {
 			// warning 是 warn 的别名（internal/log 的 parseLevel 认它），少了它会与配置文件口径对不上。
 			Key: "logging.level", Type: "string", Default: "info",
 			YAMLPath: []string{"logging", "level"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Enum: []string{"debug", "info", "warn", "warning", "error"},
 			Description: "日志级别。`debug`|`info`|`warn`|`warning`|`error`" +
 				"（`warning` 是 `warn` 的别名）",
@@ -172,46 +175,46 @@ func loggingSettingDefs() []SettingDef {
 		{
 			Key: "logging.output", Type: "string", Default: "both",
 			YAMLPath: []string{"logging", "output"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Enum:        []string{"console", "file", "both"},
 			Description: "日志输出目标。`console`|`file`|`both`",
 		},
 		{
 			Key: "logging.file.enabled", Type: "bool", Default: true,
 			YAMLPath: []string{"logging", "file", "enabled"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Description: "是否允许写文件日志。`output` 含 `file` 时必须为 true",
 		},
 		{
 			Key: "logging.file.dir", Type: "string", Default: "/data/logs",
 			YAMLPath: []string{"logging", "file", "dir"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Description: "日志目录",
 		},
 		{
-			Key: "logging.file.filename", Type: "string", Default: "lc-base.log",
+			Key: "logging.file.filename", Type: "string", Default: "lc-mail.log",
 			YAMLPath: []string{"logging", "file", "filename"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Description: "日志文件名。实际落盘带日期后缀",
 		},
 		{
 			Key: "logging.file.max_size_mb", Type: "int", Default: 64,
 			YAMLPath: []string{"logging", "file", "max_size_mb"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Min: i64(1), Max: i64(4096),
 			Description: "单文件大小上限（MB），超出即滚动。范围 1..4096",
 		},
 		{
 			Key: "logging.file.rotate", Type: "string", Default: "daily",
 			YAMLPath: []string{"logging", "file", "rotate"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Enum:        []string{"daily", "size"},
 			Description: "滚动方式。`daily`（按天）|`size`（只按大小）",
 		},
 		{
 			Key: "logging.file.retain_days", Type: "int", Default: 7,
 			YAMLPath: []string{"logging", "file", "retain_days"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Min: i64(1), Max: i64(365),
 			Description: "日志保留天数，超期文件被删除。范围 1..365",
 		},
@@ -242,7 +245,7 @@ func cacheSettingDefs() []SettingDef {
 		{
 			Key: "cache.local.max_entries", Type: "int", Default: 10000,
 			YAMLPath: []string{"cache", "local", "max_entries"},
-			Tier:     TierHot, Editable: true,
+			Tier:     TierRestart, Editable: true,
 			Min: i64(100), Max: i64(1000000),
 			Description: "进程内缓存条目上限。范围 100..1000000",
 		},
@@ -499,7 +502,7 @@ func twoFactorSettingDefs() []SettingDef {
 				config.TwoFactorModeEmail,
 			},
 			Description: "登录二次认证模式。`none`|`mfa`|`email`。" +
-				"用户可在个人设置里自助关闭自己的二次认证",
+				"用户不能自行关闭；要放行某个人，由管理员在用户管理页指定",
 		},
 		{
 			Key: "twofactor.email_code_ttl_seconds", Type: "int", Default: config.DefaultEmailCodeTTLSeconds,
@@ -551,6 +554,171 @@ func mailSettingDefs() []SettingDef {
 			YAMLPath: []string{"mail", "from_address"},
 			Tier:     TierHot, Editable: true,
 			Description: "发件人地址",
+		},
+	}
+}
+
+// mailServerSettingDefs 是邮件服务域（收信 + 邮箱）的设置项；与 mail.*（发信通道）互不干扰。
+func mailServerSettingDefs() []SettingDef {
+	return []SettingDef{
+		{
+			Key: "mail_server.domains", Type: "strings", Default: []string{},
+			YAMLPath: []string{"mail_server", "domains"},
+			Tier:     TierRestart, Editable: true,
+			Description: "收信域名列表，逗号分隔。留空表示不收信。第一个域名是主域名，用户名@主域名就是站内邮箱地址。**需重启生效**",
+		},
+		{
+			Key: "mail_server.smtp_port", Type: "int", Default: 25,
+			YAMLPath: []string{"mail_server", "smtp_port"},
+			Tier:     TierRestart, Editable: true,
+			Min: i64(config.MinMailServerSMTPPort), Max: i64(config.MaxMailServerSMTPPort),
+			Description: "收信端口（明文 SMTP，默认 25）。**需重启生效**。范围 1..65535",
+		},
+		{
+			Key: "mail_server.max_message_bytes", Type: "int", Default: 26214400,
+			YAMLPath: []string{"mail_server", "max_message_bytes"},
+			Tier:     TierHot, Editable: true,
+			Min:         i64(config.MinMailServerMaxMessageBytes),
+			Description: "单封邮件的大小上限（字节，默认 25 MiB）。超出的邮件被拒收。改动即时生效",
+		},
+		{
+			Key: "mail_server.max_recipients", Type: "int", Default: 50,
+			YAMLPath: []string{"mail_server", "max_recipients"},
+			Tier:     TierHot, Editable: true,
+			Min:         i64(config.MinMailServerMaxRecipients),
+			Description: "单封邮件的收件人数上限（默认 50）。超出的会话被拒；填 0 表示不限制收件人数，邮件体积上限仍然生效。改动即时生效",
+		},
+		{
+			Key: "mail_server.ad_keywords", Type: "strings", Default: config.DefaultMailServerAdKeywords,
+			YAMLPath: []string{"mail_server", "ad_keywords"},
+			Tier:     TierHot, Editable: true,
+			Description: "广告邮件的判定关键词，逗号分隔。收信的标题或正文命中任一关键词，" +
+				"邮件进「广告箱」而不是收件箱。留空表示不做广告归类。改动即时生效",
+		},
+		{
+			Key: "mail_server.spam_filter_level", Type: "int", Default: 0,
+			YAMLPath: []string{"mail_server", "spam_filter_level"},
+			Tier:     TierHot, Editable: true,
+			Min: i64(config.MinMailServerSpamFilterLevel), Max: i64(config.MaxMailServerSpamFilterLevel),
+			Description: "垃圾过滤强度。`0` 不过滤；`1` SPF 与 DKIM 均失败时丢弃；`2` SPF 失败时丢弃；" +
+				"`3` DKIM 失败时丢弃。范围 0..3。改动即时生效",
+		},
+		{
+			Key: "mail_server.submission_port", Type: "int", Default: 587,
+			YAMLPath: []string{"mail_server", "submission_port"},
+			Tier:     TierRestart, Editable: true,
+			Min: i64(config.MinMailServerSubmissionPort), Max: i64(config.MaxMailServerSubmissionPort),
+			Description: "提交端口（已认证的发信客户端），默认 587。`0` = 不监听。**需重启生效**。范围 0..65535",
+		},
+		{
+			Key: "mail_server.smtps_port", Type: "int", Default: 465,
+			YAMLPath: []string{"mail_server", "smtps_port"},
+			Tier:     TierRestart, Editable: true,
+			Min: i64(config.MinMailServerSMTPSPort), Max: i64(config.MaxMailServerSMTPSPort),
+			Description: "SMTPS 提交端口（隐式 TLS，已认证的发信客户端），默认 465。`0` = 不监听。" +
+				"**必须配置 tls_cert 与 tls_key**，否则实例起不来。**需重启生效**。范围 0..65535",
+		},
+		{
+			Key: "mail_server.imap_port", Type: "int", Default: 993,
+			YAMLPath: []string{"mail_server", "imap_port"},
+			Tier:     TierRestart, Editable: true,
+			Min: i64(config.MinMailServerIMAPPort), Max: i64(config.MaxMailServerIMAPPort),
+			Description: "IMAP 端口（隐式 TLS），默认 993。`0` = 不监听。**必须配置 tls_cert 与 tls_key**，否则实例起不来。**需重启生效**。范围 0..65535",
+		},
+		{
+			Key: "mail_server.pop3_port", Type: "int", Default: 110,
+			YAMLPath: []string{"mail_server", "pop3_port"},
+			Tier:     TierRestart, Editable: true,
+			Min: i64(config.MinMailServerPOP3Port), Max: i64(config.MaxMailServerPOP3Port),
+			Description: "POP3 端口，默认 110（明文口）。`0` = 不监听。配了 tls_cert 与 tls_key 时支持 STLS 升级。**需重启生效**。范围 0..65535",
+		},
+		{
+			Key: "mail_server.pop3s_port", Type: "int", Default: 995,
+			YAMLPath: []string{"mail_server", "pop3s_port"},
+			Tier:     TierRestart, Editable: true,
+			Min: i64(config.MinMailServerPOP3SPort), Max: i64(config.MaxMailServerPOP3SPort),
+			Description: "POP3S 端口（隐式 TLS），默认 995。`0` = 不监听。" +
+				"**必须配置 tls_cert 与 tls_key**，否则实例起不来。**需重启生效**。范围 0..65535",
+		},
+		{
+			Key: "mail_server.outbound_mode", Type: "string", Default: "direct",
+			YAMLPath: []string{"mail_server", "outbound_mode"},
+			Tier:     TierHot, Editable: true,
+			Enum:        []string{config.OutboundModeDirect, config.OutboundModeRelay},
+			Description: "外发方式。`direct` = MX 直投；`relay` = 经中继投递。改动即时生效",
+		},
+		{
+			Key: "mail_server.relay_host", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "relay_host"},
+			Tier:     TierHot, Editable: true,
+			Description: "中继主机。`outbound_mode=relay` 时必填。改动即时生效",
+		},
+		{
+			Key: "mail_server.relay_port", Type: "int", Default: 587,
+			YAMLPath: []string{"mail_server", "relay_port"},
+			Tier:     TierHot, Editable: true,
+			Min: i64(config.MinMailServerRelayPort), Max: i64(config.MaxMailServerRelayPort),
+			Description: "中继端口。范围 1..65535。改动即时生效",
+		},
+		{
+			Key: "mail_server.relay_username", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "relay_username"},
+			Tier:     TierHot, Editable: true,
+			Description: "中继账号。留空表示不认证。改动即时生效",
+		},
+		{
+			Key: "mail_server.relay_password", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "relay_password"},
+			Tier:     TierHot, Editable: true,
+			Secret:      true,
+			Description: "中继口令。**密文存储，API 响应打码**。改动即时生效",
+		},
+		{
+			Key: "mail_server.relay_security", Type: "string", Default: "starttls",
+			YAMLPath: []string{"mail_server", "relay_security"},
+			Tier:     TierHot, Editable: true,
+			Enum:        []string{"none", "starttls", "tls"},
+			Description: "中继传输安全。`none`|`starttls`|`tls`（465 隐式 TLS）。改动即时生效",
+		},
+		{
+			Key: "mail_server.plaintext_fallback", Type: "bool", Default: true,
+			YAMLPath: []string{"mail_server", "plaintext_fallback"},
+			Tier:     TierHot, Editable: true,
+			Description: "直投时是否允许明文回退。关掉后只走 STARTTLS 与隐式 TLS。改动即时生效",
+		},
+		{
+			Key: "mail_server.dkim_selector", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "dkim_selector"},
+			Tier:     TierHot, Editable: true,
+			Description: "DKIM 选择器。与私钥同时为空表示不签名。改动即时生效",
+		},
+		{
+			Key: "mail_server.dkim_private_key", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "dkim_private_key"},
+			Tier:     TierHot, Editable: true,
+			Secret:      true,
+			Description: "DKIM 私钥（PEM，PKCS#8 的 RSA 或 Ed25519）。**密文存储，API 响应打码**。改动即时生效",
+		},
+		{
+			Key: "mail_server.certificate_mode", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "certificate_mode"},
+			Tier:     TierHot, Editable: true,
+			Enum: []string{"", config.CertificateModeHTTP},
+			Description: "证书取得方式。空串 = 自己放证书（填 tls_cert 与 tls_key）；`http` = 证书快到期时" +
+				"自动用 HTTP-01 挑战续签。首次签发都由管理员手动发起。" +
+				"续签或重新签发落盘后，运行中的 TLS 端口自动换上新证书，不用重启实例",
+		},
+		{
+			Key: "mail_server.tls_cert", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "tls_cert"},
+			Tier:     TierRestart, Editable: true,
+			Description: "证书文件路径。用于提交端口与 POP3 的 STARTTLS、IMAP 的隐式 TLS。留空 = 不提供 STARTTLS。**需重启生效**",
+		},
+		{
+			Key: "mail_server.tls_key", Type: "string", Default: "",
+			YAMLPath: []string{"mail_server", "tls_key"},
+			Tier:     TierRestart, Editable: true,
+			Description: "证书对应的私钥文件路径。**需重启生效**",
 		},
 	}
 }

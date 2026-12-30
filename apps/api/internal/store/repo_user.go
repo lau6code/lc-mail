@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
 )
 
 // 用户部分更新；指针区分「没传」与「传了零值」，email 传空串 = 清空，不传 = 不动。
@@ -65,31 +65,6 @@ func (d *DB) CreateUserTx(ctx context.Context, tx *Tx, username, passwordHash, s
 		return 0, fmt.Errorf("创建用户 %q: %w", username, err)
 	}
 	return id, nil
-}
-
-// 按角色键 + 来源列用户 id；必须在事务里查，否则事务外查、事务内删时中间插入的账号会漏删。
-func (d *DB) UserIDsByRoleAndSourceTx(ctx context.Context, tx *Tx, roleKey, source string) ([]int64, error) {
-	q := `SELECT u.id FROM users u
-		JOIN user_roles ur ON ur.user_id = u.id
-		JOIN roles r ON r.id = ur.role_id
-		WHERE r.` + tx.Dialect.QuoteIdent("key") + ` = ? AND u.source = ?`
-	rows, err := tx.QueryRows(ctx, q, roleKey, source)
-	if err != nil {
-		return nil, fmt.Errorf("按角色 %q 与来源 %q 列用户: %w", roleKey, source, err)
-	}
-	defer rows.Close()
-	out := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("读用户 id: %w", err)
-		}
-		out = append(out, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("遍历用户 id: %w", err)
-	}
-	return out, nil
 }
 
 func (d *DB) UserByUsername(ctx context.Context, username string) (*domain.User, error) {
@@ -320,6 +295,8 @@ func (d *DB) DeleteUserTx(ctx context.Context, tx *Tx, id int64) error {
 		{`UPDATE site_icon SET updated_by = NULL WHERE updated_by = ?`, []any{id}},
 		{`UPDATE operation_audits SET created_by = NULL WHERE created_by = ?`, []any{id}},
 		{`UPDATE operation_audits SET updated_by = NULL WHERE updated_by = ?`, []any{id}},
+		{`UPDATE mail_messages SET created_by = NULL WHERE created_by = ?`, []any{id}},
+		{`UPDATE mail_messages SET updated_by = NULL WHERE updated_by = ?`, []any{id}},
 	}
 	for _, c := range cleanups {
 		if _, err := tx.Exec(ctx, c.sql, c.args...); err != nil {
@@ -434,6 +411,11 @@ func escapeLike(s string) string {
 // 能查一行的句柄，*DB 与 *Tx 共用同一份判定逻辑。
 type rowQuerier interface {
 	QueryRow(ctx context.Context, q string, args ...any) *Row
+}
+
+// 能查多行的句柄；返回的 *sql.Rows 须由调用方 Close。
+type rowsQuerier interface {
+	QueryRows(ctx context.Context, q string, args ...any) (*sql.Rows, error)
 }
 
 // 判断 UPDATE 是否命中目标行，没有就报 ErrNotFound；mysql 的 RowsAffected 是实际改变行数

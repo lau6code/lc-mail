@@ -14,16 +14,16 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/lau6code/lc-base/apps/api/internal/cache"
-	"github.com/lau6code/lc-base/apps/api/internal/config"
-	"github.com/lau6code/lc-base/apps/api/internal/domain"
-	"github.com/lau6code/lc-base/apps/api/internal/mail"
-	serviceauth "github.com/lau6code/lc-base/apps/api/internal/service/auth"
-	"github.com/lau6code/lc-base/apps/api/internal/service/faults"
-	servicesession "github.com/lau6code/lc-base/apps/api/internal/service/session"
-	servicesettings "github.com/lau6code/lc-base/apps/api/internal/service/settings"
-	servicetoken "github.com/lau6code/lc-base/apps/api/internal/service/token"
-	"github.com/lau6code/lc-base/apps/api/internal/store"
+	"github.com/lau6code/lc-mail/apps/api/internal/cache"
+	"github.com/lau6code/lc-mail/apps/api/internal/config"
+	"github.com/lau6code/lc-mail/apps/api/internal/domain"
+	"github.com/lau6code/lc-mail/apps/api/internal/mail"
+	serviceauth "github.com/lau6code/lc-mail/apps/api/internal/service/auth"
+	"github.com/lau6code/lc-mail/apps/api/internal/service/faults"
+	servicesession "github.com/lau6code/lc-mail/apps/api/internal/service/session"
+	servicesettings "github.com/lau6code/lc-mail/apps/api/internal/service/settings"
+	servicetoken "github.com/lau6code/lc-mail/apps/api/internal/service/token"
+	"github.com/lau6code/lc-mail/apps/api/internal/store"
 )
 
 const (
